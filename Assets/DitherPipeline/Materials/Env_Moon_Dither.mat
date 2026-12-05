@@ -1,0 +1,94 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Env_Moon_Dither
+  m_Shader: {fileID: 4800000, guid: 6c0d0f91cd661d74a89c7fe7db4438a3, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _DITHERALPHA_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _DitherTex:
+        m_Texture: {fileID: 2800000, guid: bbaac294d9cedd54a99373a251f3ca4d, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _GrungeTex:
+        m_Texture: {fileID: 2800000, guid: 1bbd524cb036bec4fbe9976af521cbfd, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MetallicMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _OcclusionMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _RampTex:
+        m_Texture: {fileID: 2800000, guid: 59eb5d6b870e89141add07682856cf3b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AlbedoDetail: 0.35
+    - _AlphaClip: 0
+    - _Ambient: 1
+    - _CavitySource: 0
+    - _CavityStrength: 0.5
+    - _Cull: 2
+    - _Cutoff: 0.5
+    - _DitherAlpha: 1
+    - _DitherPixelSize: 1
+    - _DitherStrength: 1
+    - _Exposure: 1.25
+    - _FogAmount: 0
+    - _GrungeCoords: 2
+    - _GrungeScale: 0.35
+    - _GrungeStrength: 0.3
+    - _IdSource: 0
+    - _KeyCount: 4
+    - _KeyRow0: 0
+    - _KeyRow1: 4
+    - _KeyRow2: 6
+    - _KeyRow3: 1
+    - _KeyRow4: 0
+    - _KeyRow5: 0
+    - _MetalWeight: 4
+    - _RampRow: 2
+    - _RimPower: 4
+    - _RimStrength: 0.05
+    - _SpecFromMetallic: 0
+    - _SpecPower: 24
+    - _SpecStrength: 0
+    - _Wear: 1
+    - _WearFromVertexB: 0
+    - _Wrap: 0.25
+    m_Colors:
+    - _Key0: {r: 0.54999995, g: 0.54999995, b: 0.54999995, a: 1}
+    - _Key1: {r: 0.14999998, g: 0.12999997, b: 0.11999995, a: 0}
+    - _Key2: {r: 0.8, g: 0.8, b: 0.8, a: 0}
+    - _Key3: {r: 0.34999996, g: 0.32999998, b: 0.30999997, a: 0}
+    - _Key4: {r: 0, g: 0, b: 0, a: 0}
+    - _Key5: {r: 0, g: 0, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

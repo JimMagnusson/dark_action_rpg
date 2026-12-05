@@ -1,0 +1,52 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 714812963fb63494d8e23a65c644d360, type: 3}
+  m_Name: DitherPaletteSet
+  m_EditorClassIdentifier: Assembly-CSharp::DitherPipeline.DitherPaletteSet
+  palettes:
+  - name: Vermis (default)
+    ramp: {fileID: 2800000, guid: 3ca78d876b911374ea5b7d3125f92706, type: 3}
+    background: {r: 0.22745098, g: 0.2509804, b: 0.24313726, a: 1}
+  - name: Traqueur (poster)
+    ramp: {fileID: 2800000, guid: 588fdecf62ec830458025c3402784958, type: 3}
+    background: {r: 0.9098039, g: 0.8352941, b: 0.6901961, a: 1}
+  - name: Stench Champion (duotone)
+    ramp: {fileID: 2800000, guid: 5dd398e8cf03f3e4ea4f52390f7be429, type: 3}
+    background: {r: 0.13333334, g: 0.1882353, b: 0.12156863, a: 1}
+  - name: Stench Champion (duotone) copy
+    ramp: {fileID: 2800000, guid: 47a965836d206e345addfe91119904cf, type: 3}
+    background: {r: 0.16470589, g: 0.13333334, b: 0.10980392, a: 1}
+  - name: Stench Champion (duotone) copy copy
+    ramp: {fileID: 2800000, guid: 3d492925a653cce4394ad394a80481c1, type: 3}
+    background: {r: 0.16470589, g: 0.13333334, b: 0.10980392, a: 1}
+  - name: Oggol (low-key)
+    ramp: {fileID: 2800000, guid: 2f34968ad0806e54bb7387424d0ada29, type: 3}
+    background: {r: 0.11764706, g: 0.18039216, b: 0.16862746, a: 1}
+  - name: Cave husk (sepia)
+    ramp: {fileID: 2800000, guid: ae9ebca65b7fca244a20d5fe37efb92a, type: 3}
+    background: {r: 0.16470589, g: 0.13333334, b: 0.10980392, a: 1}
+  - name: Grey (values only)
+    ramp: {fileID: 2800000, guid: bdf9a3a129c078145b104507ef04ea31, type: 3}
+    background: {r: 0.22745098, g: 0.22745098, b: 0.22745098, a: 1}
+  patterns:
+  - name: Blue noise (stochastic)
+    texture: {fileID: 2800000, guid: 1d5119f88b56b9e49837f2f8ae51b486, type: 3}
+  - name: Halftone dots (fine)
+    texture: {fileID: 2800000, guid: 3b957d76fa742b543a74fcad6edcd6d0, type: 3}
+  - name: Halftone dots (coarse)
+    texture: {fileID: 2800000, guid: 00e7591b0a038264ab1a4cae292b951a, type: 3}
+  - name: Grainy halftone (print)
+    texture: {fileID: 2800000, guid: c032f2efe3848ed4abdcd26796e392ea, type: 3}
+  - name: Line screen
+    texture: {fileID: 2800000, guid: 75b9181319d8a28438d8ba94baad7244, type: 3}
+  - name: Bayer 8x8 (ordered)
+    texture: {fileID: 2800000, guid: 2ef68f75cdf06834a9ce81e159ec4eaa, type: 3}

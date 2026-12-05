@@ -1,0 +1,33 @@
+Knight avatar: valid=True human=True
+
+== Idle @ 0,25
+  knight  L knee   15,1  foot yaw   -4,9  pitch  -18,8 | R knee    6,9  foot yaw    4,6  pitch   -6,4
+  mixamo  L knee   45,8  foot yaw  -36,3  pitch  -39,3 | R knee   43,0  foot yaw   36,4  pitch  -39,5
+
+== Idle @ 0,65
+  knight  L knee   15,4  foot yaw   -4,8  pitch  -18,1 | R knee    6,3  foot yaw    4,6  pitch   -5,7
+  mixamo  L knee   46,1  foot yaw  -36,0  pitch  -39,2 | R knee   42,5  foot yaw   36,2  pitch  -39,5
+
+== Walk @ 0,25
+  knight  L knee   13,8  foot yaw   -2,7  pitch   39,5 | R knee   20,5  foot yaw    2,2  pitch  -23,2
+  mixamo  L knee   24,7  foot yaw   -5,4  pitch  -20,8 | R knee   57,6  foot yaw   10,3  pitch  -60,8
+
+== Walk @ 0,75
+  knight  L knee    6,1  foot yaw    5,6  pitch    0,9 | R knee   29,6  foot yaw   -5,7  pitch   15,0
+  mixamo  L knee   32,3  foot yaw   -7,7  pitch  -58,7 | R knee    7,7  foot yaw    4,2  pitch  -19,7
+
+== Run @ 0,25
+  knight  L knee   14,4  foot yaw   34,1  pitch   -9,6 | R knee   16,1  foot yaw  -83,6  pitch  -56,2
+  mixamo  L knee   21,0  foot yaw   37,4  pitch  -23,3 | R knee   56,5  foot yaw -128,1  pitch  -44,8
+
+== Run @ 0,75
+  knight  L knee   38,7  foot yaw  -64,4  pitch  -22,3 | R knee   26,6  foot yaw   59,5  pitch  -14,6
+  mixamo  L knee   73,9  foot yaw  121,1  pitch  -37,0 | R knee   15,2  foot yaw  -49,7  pitch  -26,3
+
+== Attack @ 0,40
+  knight  L knee   48,9  foot yaw    3,4  pitch  -17,8 | R knee    1,9  foot yaw   -7,2  pitch  -63,5
+  mixamo  L knee   79,1  foot yaw  -42,5  pitch  -39,0 | R knee   34,8  foot yaw   76,3  pitch  -57,3
+
+== AttackAlt @ 0,40
+  knight  L knee   21,3  foot yaw   -7,5  pitch  -49,7 | R knee   32,7  foot yaw    5,0  pitch  -11,4
+  mixamo  L knee   51,9  foot yaw -100,2  pitch  -65,7 | R knee   67,7  foot yaw   31,8  pitch  -39,8
