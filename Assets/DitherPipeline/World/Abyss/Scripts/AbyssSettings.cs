@@ -40,13 +40,39 @@ namespace DitherPipeline.World
         [Tooltip("Height of the domed ceiling over which the throat flares out to the bell (m).")]
         public float bellFlare = 350f;
 
+        [Header("First layer (the bell, 0 m down to layerDepth)")]
+        [Tooltip("Bottom of the first layer (m below the rim). Its last tier is the layer's floor: fewer openings, the well still leads on down.")]
+        public float layerDepth = 1500f;
+
         [Header("Tiers (floors across the bell)")]
-        [Tooltip("Broad floors to explore, one every tierSpacing below tierFirstDepth. 0 = an open shaft.")]
-        public int tierCount = 2;
-        public float tierFirstDepth = 550f;
-        public float tierSpacing = 450f;
-        [Tooltip("Rolling hills on the tier tops (m).")]
-        public float tierHills = 22f;
+        [Tooltip("Floors to explore, one every tierSpacing below tierFirstDepth (at most 4). 0 = an open shaft.")]
+        public int tierCount = 4;
+        public float tierFirstDepth = 480f;
+        public float tierSpacing = 300f;
+        [Tooltip("Small rolling hills on the tier tops (m).")]
+        public float tierHills = 4f;
+        [Tooltip("Broad relief on the tier tops (m, up and down): uplands and basins.")]
+        public float tierRelief = 100f;
+        [Tooltip("Height of one terrace step (m). In some regions a step is a ramp, in others a cliff. 0 = no terraces.")]
+        public float terraceStep = 18f;
+        [Tooltip("Openings (chasms and holes) on the layer's floor tier, relative to the others.")]
+        [Range(0f, 1f)] public float bottomOpenness = 0.35f;
+
+        [Header("Tier landscapes")]
+        [Tooltip("Mesas: flat-topped buttes on the tiers, some with a lower ring around a higher core. Cell size (m).")]
+        public Vector2 mesaCell = new Vector2(260f, 260f);
+        [Range(0f, 1f)] public float mesaChance = 0.6f;
+        public Vector2 mesaRadius = new Vector2(30f, 95f);
+        [Tooltip("Height above the ground (m). The tallest reach up under the tier above.")]
+        public Vector2 mesaHeight = new Vector2(40f, 240f);
+        [Tooltip("Rivers winding across the tiers (pouring into the chasms). Spacing: noise frequency (1/m).")]
+        public float tierRiverFrequency = 0.0016f;
+        public float tierRiverHalfWidth = 9f;
+        public float tierRiverDepth = 3f;
+        [Range(0f, 1f)] public float tierRiverCoverage = 0.45f;
+        [Tooltip("Ponds in shallow bowls.")]
+        [Range(0f, 1f)] public float pondCoverage = 0.12f;
+        public float pondDepth = 3.5f;
         [Tooltip("Rock under the top (m): thinner towards the lips.")]
         public Vector2 tierThickness = new Vector2(30f, 70f);
         [Tooltip("Radius of the light well, the irregular opening near the axis that lets daylight down (m).")]
@@ -62,6 +88,33 @@ namespace DitherPipeline.World
         [Tooltip("Big drop hole spacing: noise frequency (1/m).")]
         public float holeFrequency = 0.0012f;
         [Range(0f, 1f)] public float holeCoverage = 0.35f;
+
+        [Header("Bridges and connectors (tiers)")]
+        [Tooltip("Natural rock bridges across the chasms of each tier (at most).")]
+        public int bridgesPerTier = 12;
+        [Tooltip("Longest gap a bridge spans (m).")]
+        public float bridgeMaxLength = 170f;
+        [Tooltip("Minimum distance between bridges of one tier (m).")]
+        public float bridgeSpacing = 170f;
+        [Tooltip("Half width of a bridge in the middle (x) and where it meets the slab (y) (m).")]
+        public Vector2 bridgeHalfWidth = new Vector2(5f, 16f);
+        [Tooltip("Rock thickness in the middle (x) and at the ends (y) (m): the underside arches.")]
+        public Vector2 bridgeThickness = new Vector2(8f, 32f);
+        [Tooltip("Hump in the middle of a bridge (m).")]
+        public float bridgeArch = 4f;
+        [Tooltip("Connector spires per tier: rock columns standing in an opening, on the floor of the next tier down, wound with a walkable spiral ledge and tied to the lip above by a bridge.")]
+        public int spiresPerTier = 3;
+        public Vector2 spireCoreRadius = new Vector2(22f, 34f);
+        [Tooltip("Width of the spiral ledge (m).")]
+        public float spireLedgeWidth = 5.5f;
+        [Tooltip("Height of one turn of the ledge (m): lower = gentler slope, longer walk.")]
+        public float spireLedgePitch = 34f;
+        [Tooltip("Gap between a spire and the lip it is tied to (m).")]
+        public float spireGap = 30f;
+
+        [Header("Skylights (shafts through the bell's ceiling)")]
+        public int skylights = 7;
+        public Vector2 skylightRadius = new Vector2(40f, 85f);
 
         [Header("Rock noise on steep faces")]
         public float wallNoiseAmp = 7f;
@@ -163,6 +216,13 @@ namespace DitherPipeline.World
         public int exposureRays = 24;
         [Tooltip("Cavity value (vertex G) where the sky is completely hidden.")]
         [Range(0f, 1f)] public float exposureMin = 0.35f;
+        [Tooltip("Direct light: rays in a narrow cone around the light direction. Where they reach the sky (through the mouth, a well or a skylight) the ground gets this much exposure: pools of light under the openings.")]
+        [Range(0f, 1f)] public float shaftStrength = 0.9f;
+        public int shaftRays = 16;
+        [Tooltip("Half angle of the direct light cone (degrees): wider = softer pools.")]
+        public float shaftCone = 9f;
+        [Tooltip("Tilt of the light from straight down (degrees) and its compass direction (degrees).")]
+        public Vector2 shaftDirection = new Vector2(6f, 40f);
 
         [Header("Scatter (layered biggest first)")]
         [Tooltip("Simplified meshes with distance and dithered cross-fades. Off = full detail only with a hard cut-off (for comparison).")]
@@ -188,6 +248,8 @@ namespace DitherPipeline.World
         [Tooltip("Waterfalls break up into spray after this drop (m) instead of falling the whole depth.")]
         public float waterfallMaxDrop = 700f;
         public bool pitMist = false;
+        [Tooltip("Mist sheets in the gaps between tiers (layered depth when looking down a chasm).")]
+        public bool tierHaze = false;
         [Tooltip("Mist layers between the floor and this depth below the rim.")]
         public float mistTopDepth = 160f;
         public int mistLayers = 7;
@@ -235,9 +297,15 @@ namespace DitherPipeline.World
                 wallNoiseAmp = wallNoiseAmp, wallNoiseScale = wallNoiseScale, wallNoiseStretch = wallNoiseStretch,
 
                 bellRadius = Mathf.Max(pitRadius, bellRadius), bellThroat = Mathf.Max(0f, bellThroat), bellFlare = Mathf.Max(1f, bellFlare),
-                tierCount = Mathf.Max(0, tierCount), tierFirstDepth = tierFirstDepth, tierSpacing = Mathf.Max(100f, tierSpacing), tierHills = tierHills,
+                tierCount = Mathf.Clamp(tierCount, 0, AbyssTiers.MaxTiers), tierFirstDepth = tierFirstDepth, tierSpacing = Mathf.Max(100f, tierSpacing), tierHills = tierHills,
                 tierThickness = new float2(Mathf.Max(5f, tierThickness.x), Mathf.Max(tierThickness.x, tierThickness.y)), oTier = WorldHash.SeedOffset(s, 116),
                 wellRadius = wellRadius, wellShift = wellShift,
+                tierRelief = Mathf.Max(0f, tierRelief), terraceStep = Mathf.Max(0f, terraceStep), bottomOpenness = bottomOpenness,
+                mesaCell = new float2(Mathf.Max(60f, mesaCell.x), Mathf.Max(60f, mesaCell.y)), mesaChance = mesaChance,
+                mesaRadius = new float2(Mathf.Max(8f, mesaRadius.x), Mathf.Min(Mathf.Max(mesaRadius.x, mesaRadius.y), Mathf.Min(mesaCell.x, mesaCell.y) * 0.45f)),
+                mesaHeight = new float2(Mathf.Max(0f, mesaHeight.x), Mathf.Max(mesaHeight.x, mesaHeight.y)),
+                riverFreq = Mathf.Max(1e-4f, tierRiverFrequency), riverHalfWidth = Mathf.Max(2f, tierRiverHalfWidth), tierRiverDepth = Mathf.Max(0.5f, tierRiverDepth),
+                riverCoverage = tierRiverCoverage, pondCoverage = pondCoverage, pondDepth = Mathf.Max(0.5f, pondDepth),
                 chasmFreq = Mathf.Max(1e-4f, chasmFrequency), chasmWidth = chasmWidth, chasmCoverage = chasmCoverage,
                 holeFreq = Mathf.Max(1e-4f, holeFrequency), holeCoverage = holeCoverage,
 
@@ -255,6 +323,7 @@ namespace DitherPipeline.World
 
             };
             BuildFeatureParams(ref p);
+            BuildTierFeatures(ref p);
             return p;
         }
 
@@ -283,12 +352,43 @@ namespace DitherPipeline.World
             p.featureReach = Mathf.Max(p.shelfOut.y * 1.35f + 6f, p.pillarGap.y + p.pillarRadius.y * 2.4f + 8f);
         }
 
+        [System.NonSerialized] string _tierKey;
+        [System.NonSerialized] AbyssParams _tierCache;
+
+        /// <summary>Bridges, spires and skylights: placed once per shape (cached, the search takes a moment).</summary>
+        void BuildTierFeatures(ref AbyssParams p)
+        {
+            p.spirePitch = Mathf.Max(12f, spireLedgePitch);
+            p.spireLedgeThickness = 3f;
+            var fs = new AbyssTiers.FeatureSettings
+            {
+                bridgesPerTier = Mathf.Max(0, bridgesPerTier), spiresPerTier = Mathf.Max(0, spiresPerTier), skylights = Mathf.Max(0, skylights),
+                bridgeMaxLength = bridgeMaxLength, bridgeSpacing = bridgeSpacing,
+                bridgeHalfWidth = new float2(Mathf.Max(2f, bridgeHalfWidth.x), Mathf.Max(bridgeHalfWidth.x, bridgeHalfWidth.y)),
+                bridgeThickness = new float2(Mathf.Max(3f, bridgeThickness.x), Mathf.Max(bridgeThickness.x, bridgeThickness.y)),
+                bridgeArch = bridgeArch,
+                spireRadius = new float2(Mathf.Max(8f, spireCoreRadius.x), Mathf.Max(spireCoreRadius.x, spireCoreRadius.y)),
+                spireLedgeWidth = Mathf.Max(2f, spireLedgeWidth), spireGap = Mathf.Max(8f, spireGap),
+                skylightRadius = new float2(Mathf.Max(10f, skylightRadius.x), Mathf.Max(skylightRadius.x, skylightRadius.y)),
+            };
+            string key = JsonUtility.ToJson(p) + JsonUtility.ToJson(fs);
+            if (key == _tierKey)
+            {
+                p.bridgeCount = _tierCache.bridgeCount; p.spireCount = _tierCache.spireCount; p.skylightCount = _tierCache.skylightCount;
+                p.tierFeatures = _tierCache.tierFeatures;
+                return;
+            }
+            AbyssTiers.BuildFeatures(ref p, fs);
+            _tierKey = key;
+            _tierCache = p;
+        }
+
         /// <summary>Exposure grid bounds: the whole world, from below the pit floor to above the highest peak.</summary>
         public void ExposureBounds(out float3 min, out int3 dims)
         {
             float half = WorldHalfExtent;
             int nxz = Mathf.CeilToInt(half * 2f / exposureCell);
-            float yMin = Mathf.Floor((Mathf.Max(pitFloorY, rimY - exposureMaxDepth) - 120f) / exposureCell) * exposureCell;
+            float yMin = Mathf.Floor((Mathf.Max(pitFloorY, rimY - Mathf.Max(exposureMaxDepth, layerDepth + 150f)) - 120f) / exposureCell) * exposureCell;
             int ny = Mathf.CeilToInt((maxHeight + 80f - yMin) / exposureCell);
             min = new float3(-half, yMin, -half);
             dims = new int3(nxz, ny, nxz);
@@ -297,12 +397,17 @@ namespace DitherPipeline.World
         /// <summary>A hash of everything that shapes the terrain (exposure cache key).</summary>
         public uint ShapeHash()
         {
-            var json = JsonUtility.ToJson(BuildParams());
+            var bp = BuildParams();
+            var json = JsonUtility.ToJson(bp);
             uint h = 2166136261u;
             foreach (char ch in json) { h ^= ch; h *= 16777619u; }
             h ^= (uint)(exposureCell * 100f); h *= 16777619u;
-            h ^= (uint)exposureMaxDepth; h *= 16777619u;
+            h ^= (uint)exposureMaxDepth ^ ((uint)layerDepth << 12); h *= 16777619u;
             h ^= (uint)exposureRays; h *= 16777619u;
+            h ^= (uint)(shaftStrength * 1000f) ^ ((uint)shaftRays << 10) ^ ((uint)(shaftCone * 10f) << 16); h *= 16777619u;
+            h ^= (uint)(shaftDirection.x * 10f) ^ ((uint)(shaftDirection.y * 10f) << 12); h *= 16777619u;
+            h ^= 3u; h *= 16777619u; // bake version
+            for (int i = 0; i < bp.tierFeatures.Length; i++) { h ^= math.hash(bp.tierFeatures[i]); h *= 16777619u; }
             return h;
         }
 
@@ -322,8 +427,8 @@ namespace DitherPipeline.World
                 new AbyssLayer
                 {
                     name = "Pines", meshKind = ProceduralMeshKind.Pine, cellSize = 8f, maxLevel = 3, maxDensity = 0.55f,
-                    densityLow = 0.25f, densityHigh = 0.6f, forestWeight = 0.85f, minNormalY = 0.8f, minExposure = 0.45f,
-                    minY = deep, clearance = 1.6f, scaleRange = new Vector2(0.8f, 1.35f), maxTilt = 4f, sink = 0.3f,
+                    densityLow = 0.25f, densityHigh = 0.6f, forestWeight = 0.85f, minNormalY = 0.8f, minExposure = 0.32f,
+                    minY = -100000f, clearance = 1.6f, scaleRange = new Vector2(0.8f, 1.35f), maxTilt = 4f, sink = 0.3f,
                     renderDistance = 750f, collider = ColliderShape.Capsule, colliderRadius = 0.35f, colliderHeight = 6f, colliderDistance = 45f,
                 },
                 new AbyssLayer
@@ -332,6 +437,13 @@ namespace DitherPipeline.World
                     densityLow = 0.2f, densityHigh = 0.7f, minNormalY = 0.75f, maxExposure = 0.7f,
                     maxY = deep, clearance = 2f, scaleRange = new Vector2(0.9f, 1.6f), maxTilt = 10f, sink = 0.3f,
                     renderDistance = 300f, collider = ColliderShape.Capsule, colliderRadius = 0.3f, colliderHeight = 5f, colliderDistance = 45f,
+                },
+                new AbyssLayer
+                {
+                    name = "Fallen Logs", meshKind = ProceduralMeshKind.DeadTree, cellSize = 16f, maxLevel = 1, maxDensity = 0.3f,
+                    densityLow = 0.2f, densityHigh = 0.7f, forestWeight = 0.7f, minNormalY = 0.8f, minExposure = 0.25f,
+                    clearance = 2f, scaleRange = new Vector2(1.1f, 1.9f), maxTilt = 3f, sink = 0.1f, lieDown = true, castShadows = false,
+                    renderDistance = 220f, collider = ColliderShape.Capsule, colliderRadius = 0.3f, colliderHeight = 5f, colliderDistance = 45f,
                 },
                 new AbyssLayer
                 {
@@ -345,6 +457,12 @@ namespace DitherPipeline.World
                     name = "Rocks", meshKind = ProceduralMeshKind.Rock, cellSize = 4f, maxLevel = 1, maxDensity = 0.3f,
                     densityLow = 0.3f, densityHigh = 0.8f, minNormalY = 0.5f, clearance = 0.6f,
                     scaleRange = new Vector2(0.6f, 1.6f), alignToNormal = 0.7f, sink = 0.15f, castShadows = false, renderDistance = 120f,
+                },
+                new AbyssLayer
+                {
+                    name = "Undergrowth", meshKind = ProceduralMeshKind.DeadBush, cellSize = 2f, maxLevel = 0, maxDensity = 0.5f,
+                    densityLow = 0.35f, densityHigh = 0.75f, forestWeight = 0.9f, minNormalY = 0.7f, minExposure = 0.25f, clearance = 0.4f,
+                    scaleRange = new Vector2(1.2f, 2.8f), maxTilt = 8f, sink = 0.05f, castShadows = false, renderDistance = 80f,
                 },
                 new AbyssLayer
                 {

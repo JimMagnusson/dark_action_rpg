@@ -34,6 +34,7 @@ namespace DitherPipeline.World
             f.Root = root;
             if (s.waterfalls && s.waterfallMaterial != null) f.BuildWaterfalls(s, p, root);
             if (s.pitMist && s.mistMaterial != null) f.BuildMist(s, p, root);
+            if (s.tierHaze && s.mistMaterial != null) f.BuildTierHaze(s, p, root);
             return f;
         }
 
@@ -145,7 +146,144 @@ namespace DitherPipeline.World
                     lip = (Vector3)(d3 * col.pitR0 + new float3(0, topY, 0)),
                 });
             }
+            BuildTierFalls(s, p, root, mat, spray);
         }
+
+        // ------------------------------------------------------------------ tier waterfalls
+        public struct TierOutlet { public int tier; public Vector3 lip, dir; public float width, bottomY; }
+
+        /// <summary>Where tier rivers reach a lip (a chasm, hole or the well) and pour over: a coarse scan of each tier.</summary>
+        public static List<TierOutlet> FindTierOutlets(in AbyssParams p, int perTier = 6)
+        {
+            var result = new List<TierOutlet>();
+            int n = Mathf.Min(p.tierCount, AbyssTiers.MaxTiers);
+            if (p.riverCoverage <= 0f) return result;
+            const float step = 12f;
+            float ext = p.bellRadius * 0.9f;
+            int cells = Mathf.CeilToInt(ext * 2f / step);
+            for (int k = 0; k < n; k++)
+            {
+                var found = new List<TierOutlet>();
+                for (int j = 0; j < cells && found.Count < perTier; j++)
+                    for (int i = 0; i < cells && found.Count < perTier; i++)
+                    {
+                        // Scan rows in a scrambled order so outlets spread across the tier.
+                        int jj = (j * 37 + k * 11) % cells;
+                        float2 xz = new float2(-ext + (i + 0.5f) * step, -ext + (jj + 0.5f) * step);
+                        AbyssTiers.Water(p, k, xz, out float river, out _);
+                        if (river < 0.6f) continue;
+                        float e = AbyssTiers.Edge(p, k, xz);
+                        if (e < 3f || e > 3f + step) continue;
+                        var col = AbyssField.Column(p, xz, false);
+                        if (col.r > AbyssField.WallRadius(p, col, AbyssTiers.TierY(p, k)) - 40f) continue;
+                        bool close = false;
+                        foreach (var o in found) if (math.distance(new float2(o.lip.x, o.lip.z), xz) < 150f) { close = true; break; }
+                        if (close) continue;
+                        // Downstream: towards the opening.
+                        const float h = 3f;
+                        float2 g = new float2(AbyssTiers.Edge(p, k, xz + new float2(h, 0f)) - AbyssTiers.Edge(p, k, xz - new float2(h, 0f)),
+                                              AbyssTiers.Edge(p, k, xz + new float2(0f, h)) - AbyssTiers.Edge(p, k, xz - new float2(0f, h)));
+                        if (math.lengthsq(g) < 1e-4f) continue;
+                        float2 dir = -math.normalize(g);
+                        float2 lip = xz + dir * e;
+                        float top = AbyssTiers.TopY(p, k, xz) - 1.2f;
+                        float2 fall = lip + dir * 4f;
+                        float bottom = AbyssField.SurfaceY(p, fall, top - 3f, top - 700f);
+                        if (top - bottom < 15f) continue;
+                        found.Add(new TierOutlet
+                        {
+                            tier = k, lip = new Vector3(lip.x, top, lip.y), dir = new Vector3(dir.x, 0f, dir.y),
+                            width = p.riverHalfWidth * 1.5f, bottomY = bottom,
+                        });
+                    }
+                result.AddRange(found);
+            }
+            return result;
+        }
+
+        void BuildTierFalls(AbyssSettings s, AbyssParams p, Transform root, Material mat, Material spray)
+        {
+            foreach (var o in FindTierOutlets(p))
+            {
+                float3 d3 = (float3)o.dir;
+                float3 across = new float3(-d3.z, 0f, d3.x);
+                float3 lip = (float3)o.lip;
+                float drop = Mathf.Min(o.lip.y - o.bottomY, s.waterfallMaxDrop);
+                var pts = new List<float3> { lip - d3 * 10f, lip + new float3(0f, -0.3f, 0f) };
+                for (float t = 3f; t < drop; t += 3f)
+                {
+                    // A little throw off the lip, then straight down.
+                    float outward = 2f + 6f * Mathf.Sqrt(Mathf.Min(t, 40f) / 40f);
+                    pts.Add(lip + d3 * outward + new float3(0f, -t, 0f));
+                }
+                pts.Add(lip + d3 * 8f + new float3(0f, -drop, 0f));
+                var mesh = Ribbon(pts, across, o.width, -d3);
+                mesh.name = "Tier Waterfall";
+                _meshes.Add(mesh);
+                AddRenderer(root, "Tier Waterfall", mesh, mat);
+                if (spray != null && drop >= o.lip.y - o.bottomY - 1f)
+                {
+                    var disc = Disc(lip + d3 * 8f + new float3(0f, -drop + 2.5f, 0f), o.width * 2f, 24, 0.08f);
+                    _meshes.Add(disc);
+                    AddRenderer(root, "Spray", disc, spray);
+                }
+                waterfalls.Add(new Waterfall { angle = Mathf.Atan2(o.lip.z, o.lip.x), width = o.width, topY = o.lip.y, bottomY = o.lip.y - drop, lip = o.lip });
+            }
+        }
+
+        // ------------------------------------------------------------------ haze between tiers
+        /// <summary>Sheets of dithered mist in the gaps between tiers: looking down a chasm shows layers of depth,
+        /// and the tallest mesas of the tier below rise out of it.</summary>
+        void BuildTierHaze(AbyssSettings s, AbyssParams p, Transform root)
+        {
+            int n = Mathf.Min(p.tierCount, AbyssTiers.MaxTiers);
+            if (n == 0) return;
+            const int segments = 128;
+            var cols = new AbyssColumn[segments];
+            for (int i = 0; i < segments; i++)
+            {
+                float a = i * Mathf.PI * 2f / segments;
+                cols[i] = AbyssField.Column(p, new float2(Mathf.Cos(a), Mathf.Sin(a)) * p.pitRadius, false);
+            }
+            var heights = new List<float>();
+            for (int k = 0; k < n; k++)
+            {
+                float y = AbyssTiers.TierY(p, k);
+                heights.Add(y - p.tierSpacing * 0.7f);
+            }
+            for (int h = 0; h < heights.Count; h++)
+            {
+                float y = heights[h];
+                var mat = new Material(s.mistMaterial) { name = "Tier Haze (runtime)" };
+                mat.SetFloat("_Cutoff", 0.72f);
+                mat.SetTextureOffset("_BaseMap", new Vector2(h * 0.41f, h * 0.29f));
+                _mistMats.Add(mat);
+                var v = new List<Vector3> { new Vector3(0f, y, 0f) };
+                var uv = new List<Vector2> { Vector2.zero };
+                var tri = new List<int>();
+                for (int i = 0; i <= segments; i++)
+                {
+                    int ii = i % segments;
+                    float a = ii * Mathf.PI * 2f / segments;
+                    float r = AbyssField.WallRadius(p, cols[ii], y) - 4f;
+                    var q = new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r);
+                    v.Add(q);
+                    uv.Add(new Vector2(q.x, q.z) / 140f);
+                    if (i > 0) { tri.Add(0); tri.Add(i + 1); tri.Add(i); }
+                }
+                var mesh = new Mesh { name = "Tier Haze " + h };
+                mesh.SetVertices(v); mesh.SetUVs(0, uv); mesh.SetTriangles(tri, 0);
+                var nrm = new Vector3[v.Count];
+                for (int i = 0; i < nrm.Length; i++) nrm[i] = Vector3.up;
+                mesh.normals = nrm;
+                mesh.RecalculateBounds();
+                _meshes.Add(mesh);
+                AddRenderer(root, "Tier Haze " + h, mesh, mat);
+            }
+            HazeLayerCount = heights.Count;
+        }
+
+        public int HazeLayerCount { get; private set; }
 
         static Mesh Ribbon(List<float3> pts, float3 across, float width, float3 facing)
         {

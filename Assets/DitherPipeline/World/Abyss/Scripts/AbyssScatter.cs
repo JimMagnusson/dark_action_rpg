@@ -58,6 +58,8 @@ namespace DitherPipeline.World
         public float sink = 0.2f;
         [Tooltip("Hangs from the surface (roots, vines): upright, pushed slightly off the wall.")]
         public bool hang;
+        [Tooltip("Lies on the ground (fallen logs): the mesh's up axis is laid along the surface.")]
+        public bool lieDown;
 
         [Header("Look")]
         public ProceduralMeshKind meshKind = ProceduralMeshKind.Rock;
@@ -112,7 +114,7 @@ namespace DitherPipeline.World
             minNormalY = minNormalY, maxNormalY = maxNormalY, minExposure = minExposure, maxExposure = maxExposure,
             minY = minY, maxY = maxY, region = (int)region, avoidWater = avoidWater ? 1 : 0, avoidPath = avoidPath ? 1 : 0,
             clearance = clearance, scaleMin = scaleRange.x, scaleMax = scaleRange.y, alignToNormal = alignToNormal,
-            maxTilt = maxTilt * Mathf.Deg2Rad, sink = sink, hang = hang ? 1 : 0, variantCount = Mathf.Max(1, variantCount),
+            maxTilt = maxTilt * Mathf.Deg2Rad, sink = sink, hang = hang ? 1 : 0, lieDown = lieDown ? 1 : 0, variantCount = Mathf.Max(1, variantCount),
             patchInfluence = patchInfluence, patchFrequency = patchFrequency, patchOffset = WorldHash.SeedOffset(seed, 950u + (uint)index),
         };
     }
@@ -129,7 +131,7 @@ namespace DitherPipeline.World
         public float minNormalY, maxNormalY, minExposure, maxExposure, minY, maxY;
         public int region, avoidWater, avoidPath;
         public float clearance, scaleMin, scaleMax, alignToNormal, maxTilt, sink;
-        public int hang, variantCount;
+        public int hang, lieDown, variantCount;
         public float patchInfluence, patchFrequency;
         public float2 patchOffset;
     }
@@ -253,10 +255,11 @@ namespace DitherPipeline.World
             if (n.y < L.minNormalY || n.y > L.maxNormalY) return false;
             if (q.y < L.minY || q.y > L.maxY) return false;
 
-            var col = AbyssField.Column(p, q.xz);
+            var col = AbyssField.Column(p, q.xz, true, q.y - 10f, q.y + 10f);
             if (L.region == (int)AbyssRegion.OutsidePit && (col.r < col.pitR0 || q.y < p.rimY - 20f)) return false;
             if (L.region == (int)AbyssRegion.InsidePit && col.r > col.pitR0 + 5f && q.y > p.rimY - 20f) return false;
             if (L.avoidWater != 0 && q.y < col.waterY + 0.6f && q.y > col.waterY - 25f) return false; // rivers over the bell are not water far below them
+            if (L.avoidWater != 0 && q.y < col.waterY2 + 0.6f && q.y > col.waterY2 - 8f) return false;
 
             float sky = exposure.Sample(q + n * (exposure.cell * 0.6f));
             if (sky < L.minExposure || sky > L.maxExposure) return false;
@@ -264,8 +267,11 @@ namespace DitherPipeline.World
             // Density noise (patches) and forest preference.
             float dn = WorldNoise.Noise01(q.xz * L.densityFrequency + L.densityOffset + q.y * 0.002f);
             float density = smoothstep(L.densityLow, L.densityHigh, dn);
-            if (L.forestWeight > 0f) density *= lerp(1f, smoothstep(0.4f, 0.65f, col.forest), L.forestWeight);
-            else if (L.forestWeight < 0f) density *= lerp(1f, 1f - smoothstep(0.4f, 0.65f, col.forest), -L.forestWeight);
+            // Down in the pit forests follow the light: pools under the openings grow thick, with clearings from the forest noise.
+            float forest = col.forest;
+            if (q.y < p.rimY - 60f) forest = smoothstep(0.3f, 0.6f, sky) * (0.35f + 0.75f * smoothstep(0.25f, 0.5f, col.forest));
+            if (L.forestWeight > 0f) density *= lerp(1f, smoothstep(0.4f, 0.65f, forest), L.forestWeight);
+            else if (L.forestWeight < 0f) density *= lerp(1f, 1f - smoothstep(0.4f, 0.65f, forest), -L.forestWeight);
             if (roll >= L.maxDensity * density) return false;
 
             if (L.avoidPath != 0 && spawnClear.w > 0f && distancesq(q.xz, spawnClear.xz) < spawnClear.w * spawnClear.w) return false;
@@ -294,6 +300,14 @@ namespace DitherPipeline.World
                 pos = q + n * 0.25f;
                 // Face away from the wall.
                 yaw = atan2(n.x, n.z);
+            }
+            else if (L.lieDown != 0)
+            {
+                // Along the ground in a random heading, following the slope.
+                float3 along = new float3(cos(yaw), 0f, sin(yaw));
+                up = normalize(along - n * dot(along, n));
+                pos = q + n * (0.35f * scale - L.sink * scale);
+                yaw = WorldHash.NextFloat(ref st) * 6.2831853f;   // roll about the trunk
             }
             else
             {

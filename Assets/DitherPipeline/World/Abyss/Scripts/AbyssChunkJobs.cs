@@ -19,12 +19,13 @@ namespace DitherPipeline.World
         public float2 min;
         public float voxel;
         public int g;
+        public float yLo, yHi;   // the chunk's height range (tiers that cannot reach it are skipped)
         [WriteOnly] public NativeArray<AbyssColumn> columns;
 
         public void Execute(int i)
         {
             int x = i % g - 2, z = i / g - 2;
-            columns[i] = AbyssField.Column(p, min + new float2(x, z) * voxel);
+            columns[i] = AbyssField.Column(p, min + new float2(x, z) * voxel, true, yLo, yHi);
         }
     }
 
@@ -47,6 +48,7 @@ namespace DitherPipeline.World
                 float lo = c.h, hi = c.h;
                 if (c.r < max(c.pitR0, c.bellR0) + 45f) { lo = min(lo, c.floorY); hi = max(hi, p.rimY + 6f); }
                 if (c.waterY > AbyssField.NoWater + 1f) { lo = min(lo, c.waterY); hi = max(hi, c.waterY); }
+                if (c.waterY2 > AbyssField.NoWater + 1f) { lo = min(lo, c.waterY2); hi = max(hi, c.waterY2); }
                 if (hi + margin >= minY && lo - margin <= maxY) hit = 1;
             }
             occupied[0] = hit;
@@ -242,29 +244,33 @@ namespace DitherPipeline.World
 
             // ---- 3. Water: flat quads at each column's water level where there is air above the water.
             float chunkTop = s.min.y + n * s.voxel;
-            for (int z = -1; z <= n; z++)
-                for (int x = -1; x <= n; x++)
-                {
-                    var a = columns[(z + 2) * G + (x + 2)];
-                    var b = columns[(z + 3) * G + (x + 2)];
-                    var c = columns[(z + 2) * G + (x + 3)];
-                    var d = columns[(z + 3) * G + (x + 3)];
-                    float lo = min(min(a.waterY, b.waterY), min(c.waterY, d.waterY));
-                    if (lo < AbyssField.NoWater + 1f) continue;
-                    float wy = (a.waterY + b.waterY + c.waterY + d.waterY) * 0.25f;
-                    if (wy < s.min.y || wy >= chunkTop) continue;
-                    float gy = (wy - s.min.y) / s.voxel;
-                    bool air = DAt(new float3(x, gy, z)) < 0f || DAt(new float3(x + 1, gy, z)) < 0f ||
-                               DAt(new float3(x, gy, z + 1)) < 0f || DAt(new float3(x + 1, gy, z + 1)) < 0f;
-                    if (!air) continue;
-                    int w = waterVertices.Length;
-                    waterVertices.Add(new float3(x * s.voxel, a.waterY - s.min.y, z * s.voxel));
-                    waterVertices.Add(new float3(x * s.voxel, b.waterY - s.min.y, (z + 1) * s.voxel));
-                    waterVertices.Add(new float3((x + 1) * s.voxel, c.waterY - s.min.y, z * s.voxel));
-                    waterVertices.Add(new float3((x + 1) * s.voxel, d.waterY - s.min.y, (z + 1) * s.voxel));
-                    waterIndices.Add(w); waterIndices.Add(w + 1); waterIndices.Add(w + 2);
-                    waterIndices.Add(w + 2); waterIndices.Add(w + 1); waterIndices.Add(w + 3);
-                }
+            // Two water levels per column: rivers on the surface / the floor lake, and tier rivers / ponds.
+            for (int slot = 0; slot < 2; slot++)
+                for (int z = -1; z <= n; z++)
+                    for (int x = -1; x <= n; x++)
+                    {
+                        var ca = columns[(z + 2) * G + (x + 2)];
+                        var cb = columns[(z + 3) * G + (x + 2)];
+                        var cc = columns[(z + 2) * G + (x + 3)];
+                        var cd = columns[(z + 3) * G + (x + 3)];
+                        float a = slot == 0 ? ca.waterY : ca.waterY2, b = slot == 0 ? cb.waterY : cb.waterY2;
+                        float c = slot == 0 ? cc.waterY : cc.waterY2, d = slot == 0 ? cd.waterY : cd.waterY2;
+                        float lo = min(min(a, b), min(c, d));
+                        if (lo < AbyssField.NoWater + 1f) continue;
+                        float wy = (a + b + c + d) * 0.25f;
+                        if (wy < s.min.y || wy >= chunkTop) continue;
+                        float gy = (wy - s.min.y) / s.voxel;
+                        bool air = DAt(new float3(x, gy, z)) < 0f || DAt(new float3(x + 1, gy, z)) < 0f ||
+                                   DAt(new float3(x, gy, z + 1)) < 0f || DAt(new float3(x + 1, gy, z + 1)) < 0f;
+                        if (!air) continue;
+                        int w = waterVertices.Length;
+                        waterVertices.Add(new float3(x * s.voxel, a - s.min.y, z * s.voxel));
+                        waterVertices.Add(new float3(x * s.voxel, b - s.min.y, (z + 1) * s.voxel));
+                        waterVertices.Add(new float3((x + 1) * s.voxel, c - s.min.y, z * s.voxel));
+                        waterVertices.Add(new float3((x + 1) * s.voxel, d - s.min.y, (z + 1) * s.voxel));
+                        waterIndices.Add(w); waterIndices.Add(w + 1); waterIndices.Add(w + 2);
+                        waterIndices.Add(w + 2); waterIndices.Add(w + 1); waterIndices.Add(w + 3);
+                    }
 
             cellVertex.Dispose();
             cellPos.Dispose();
@@ -320,6 +326,7 @@ namespace DitherPipeline.World
             float3 w = s.min + local;
             var c = ColumnAt(local);
             if (c.river > 0.4f && w.y < c.waterY + 0.8f && w.y > c.waterY - 25f) return s.stoneRow;
+            if (c.tierRiver > 0.4f && w.y < c.waterY2 + 0.8f && w.y > c.waterY2 - 6f) return s.stoneRow;
             if (n.y > 0.72f)
             {
                 if (w.y > p.rimY + 300f) return s.snowRow;

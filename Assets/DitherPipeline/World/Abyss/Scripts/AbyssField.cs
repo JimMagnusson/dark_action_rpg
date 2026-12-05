@@ -25,6 +25,14 @@ namespace DitherPipeline.World
         public float tierFirstDepth, tierSpacing, tierHills, wellRadius, wellShift;
         public float2 tierThickness, oTier;
         public float chasmFreq, chasmWidth, chasmCoverage, holeFreq, holeCoverage;
+        // Tier landscapes: terraced relief, mesas, rivers and ponds.
+        public float tierRelief, terraceStep, mesaChance, riverFreq, riverHalfWidth, tierRiverDepth, riverCoverage, pondCoverage, pondDepth, bottomOpenness;
+        public float2 mesaCell, mesaRadius, mesaHeight;
+
+        // Placed tier features (AbyssTiers.BuildFeatures, derived from everything else): bridges, connector spires, skylights.
+        public int bridgeCount, spireCount, skylightCount;
+        public float spirePitch, spireLedgeThickness;
+        [System.NonSerialized] public Unity.Collections.FixedList4096Bytes<float4> tierFeatures;
 
         // The spiral path down the wall.
         public float spiralPitch, spiralWidth, spiralThickness, spiralStartAngle;
@@ -62,6 +70,16 @@ namespace DitherPipeline.World
         public float forest;       // 0..1
         public float angle;        // around the pit (radians, 0 .. 2 pi), for wall features
         public float bellR0;       // bell radius at this angle (same outline as the mouth, scaled)
+
+        // Tiers (AbyssTiers.FillColumn), indexed by tier: slab edge distance (-1e3 = none), top height, thickness;
+        // the best bridge cross-section (2D signed distance, top, thickness).
+        public float4 tEdge, tTop, tTh, bW, bTop, bTh;
+        public float4 tRiser, tMesaW, tMesaTop, tWater;   // terrace riser 0..1, mesa 2D distance / top, water surface per tier (NoWater = none)
+        public float tierRiver;        // 0..1 river channel on the highest tier at this column (for the stone colour)
+        public float waterY2;          // second water surface: tier rivers and ponds (the first is rivers on the surface and the floor lake)
+        public int spire;              // index of the nearest connector spire record in tierFeatures, -1 = none
+        public float spireDist, spireAngle;
+        public float sky, skyBottom;   // distance outside the nearest skylight shaft (negative inside), and its bottom
     }
 
     /// <summary>
@@ -85,7 +103,7 @@ namespace DitherPipeline.World
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static float SMax(float a, float b, float k) => -SMin(-a, -b, k);
 
-        public static AbyssColumn Column(in AbyssParams p, float2 xz)
+        public static AbyssColumn Column(in AbyssParams p, float2 xz, bool tiers = true, float yLo = -1e9f, float yHi = 1e9f)
         {
             AbyssColumn c = default;
             c.xz = xz;
@@ -168,6 +186,8 @@ namespace DitherPipeline.World
             c.forest = WorldNoise.Fbm01(xz * 0.006f + p.oForest, 3);
 
             c.angle = AbyssWall.Angle(dir);
+            if (tiers) AbyssTiers.FillColumn(p, ref c, yLo, yHi);
+            else AbyssTiers.ClearColumn(ref c);
             return c;
         }
 
@@ -272,13 +292,33 @@ namespace DitherPipeline.World
                 if (ti > influence) { influence = ti; featureMask = tierMask; }
             }
 
+            // Connector spires between tiers: a core (with rock noise) and a spiral ledge (added after the noise).
+            float spireLedge = -1e6f, spireHead = 0f;
+            if (c.spire >= 0)
+            {
+                float core = AbyssTiers.Spire(p, c, y, out spireLedge, out spireHead);
+                if (core > -1e5f)
+                {
+                    d = SMax(d, core, 8f);
+                    float si = smoothstep(-10f, 2f, core);
+                    if (si > influence) { influence = si; featureMask = 1f - smoothstep(4f, 20f, abs(core)); }
+                }
+            }
+
+            // Skylights: shafts through the bell's ceiling, from the surface down into the bell.
+            if (c.sky < 40f && y > c.skyBottom - 20f)
+            {
+                d = SMin(d, max(c.sky, c.skyBottom - y), 8f);
+                wallMask = max(wallMask, (1f - smoothstep(10f, 30f, abs(c.sky))) * step(c.skyBottom, y));
+            }
+
             // Spiral shelf (added after the noise so the path stays clean).
             float headroom, carve;
             float shelf = SpiralShelf(p, c, y, pitR, out headroom, out carve);
 
             // 3D rock noise on steep faces only: overhangs, alcoves and horizontal strata.
             if (y > p.rimY + 12f) wallMask = 0f;
-            float mask = lerp(max(wallMask, c.riser), featureMask, influence) * (1f - headroom);
+            float mask = lerp(max(wallMask, c.riser), featureMask, influence) * (1f - headroom) * (1f - spireHead);
             if (mask > 0f && abs(d) < p.wallNoiseAmp + 6f)
             {
                 float3 q = pos * p.wallNoiseScale;
@@ -292,6 +332,7 @@ namespace DitherPipeline.World
                 d = min(d, -carve);   // carve the headroom (only bites where carve > 0)
                 d = max(d, shelf);
             }
+            if (spireLedge > -1e5f) d = max(d, spireLedge);
             return d;
         }
 

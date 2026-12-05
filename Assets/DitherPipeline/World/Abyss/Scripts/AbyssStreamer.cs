@@ -428,7 +428,7 @@ namespace DitherPipeline.World
                 instances = new NativeList<ScatterInstance>(64, Allocator.Persistent),
                 blades = new NativeList<AbyssBlade>(wantGrass ? 4096 : 1, Allocator.Persistent),
             };
-            var colJob = new AbyssColumnJob { p = _p, min = chunk.min.xz, voxel = voxel, g = g, columns = b.columns };
+            var colJob = new AbyssColumnJob { p = _p, min = chunk.min.xz, voxel = voxel, g = g, yLo = chunk.min.y - 4f * voxel, yHi = chunk.min.y + chunk.size + 4f * voxel, columns = b.columns };
             var h = colJob.Schedule(g * g, 32);
             var rangeJob = new AbyssRangeJob
             {
@@ -720,7 +720,17 @@ namespace DitherPipeline.World
                 var scene = SceneManager.GetSceneAt(s);
                 if (!scene.isLoaded) continue;
                 foreach (var root in scene.GetRootGameObjects())
-                    if (root.name == PreviewRootName) DestroyObj(root);
+                    if (root.name == PreviewRootName)
+                    {
+                        // The preview's meshes are built for it alone: free them too, or every preview leaks its terrain.
+                        var meshes = new HashSet<Mesh>();
+                        foreach (var f in root.GetComponentsInChildren<MeshFilter>(true)) if (f.sharedMesh != null) meshes.Add(f.sharedMesh);
+                        foreach (var c in root.GetComponentsInChildren<MeshCollider>(true)) if (c.sharedMesh != null) meshes.Add(c.sharedMesh);
+                        DestroyObj(root);
+#if UNITY_EDITOR
+                        foreach (var m in meshes) if (m != null && !UnityEditor.AssetDatabase.Contains(m)) DestroyObj(m);
+#endif
+                    }
             }
         }
     }

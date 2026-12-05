@@ -99,12 +99,14 @@ namespace DitherPipeline.World
             e.occupancy = new NativeArray<byte>(total, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             e.exposure = new NativeArray<byte>(total, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             var dirs = RayDirections(Mathf.Max(4, s.exposureRays));
+            var shafts = ShaftDirections(Mathf.Max(0, s.shaftRays), s.shaftCone, s.shaftDirection);
             var occJob = new OccupancyJob { p = s.BuildParams(), dims = e.dims, min = e.min, cell = e.cell, occupancy = e.occupancy };
             var h = occJob.Schedule(nxz * nxz, 16);
-            var expJob = new ExposureJob { dims = e.dims, cell = e.cell, occupancy = e.occupancy, dirs = dirs, exposure = e.exposure };
+            var expJob = new ExposureJob { dims = e.dims, cell = e.cell, occupancy = e.occupancy, dirs = dirs, shafts = shafts, shaftStrength = s.shaftStrength, exposure = e.exposure };
             h = expJob.Schedule(total, 256, h);
             h.Complete();
             dirs.Dispose();
+            shafts.Dispose();
             e.bakeMs = sw.Elapsed.TotalMilliseconds;
 
             if (useCache)
@@ -134,6 +136,26 @@ namespace DitherPipeline.World
                 float a = i * golden;
                 float y = sqrt(max(0f, 1f - u));
                 dirs[i] = normalize(new float3(r * cos(a), max(y, 0.04f), r * sin(a)));
+            }
+            return dirs;
+        }
+
+        /// <summary>Direct light: directions spread evenly over a cone (half angle in degrees) around the light, which is tilted
+        /// from straight up by dir.x degrees towards compass heading dir.y.</summary>
+        static NativeArray<float3> ShaftDirections(int n, float cone, Vector2 dir)
+        {
+            var dirs = new NativeArray<float3>(n, Allocator.TempJob);
+            float tilt = dir.x * Mathf.Deg2Rad, head = dir.y * Mathf.Deg2Rad;
+            float3 axis = normalize(new float3(sin(tilt) * sin(head), cos(tilt), sin(tilt) * cos(head)));
+            float3 t = normalize(cross(axis, abs(axis.x) < 0.9f ? new float3(1, 0, 0) : new float3(0, 0, 1)));
+            float3 b = cross(axis, t);
+            float golden = PI * (3f - sqrt(5f));
+            float tanC = tan(Mathf.Clamp(cone, 0.5f, 45f) * Mathf.Deg2Rad);
+            for (int i = 0; i < n; i++)
+            {
+                float r = sqrt((i + 0.5f) / n) * tanC;
+                float a = i * golden;
+                dirs[i] = normalize(axis + (t * cos(a) + b * sin(a)) * r);
             }
             return dirs;
         }
@@ -173,6 +195,8 @@ namespace DitherPipeline.World
             public float cell;
             [ReadOnly] public NativeArray<byte> occupancy;
             [ReadOnly] public NativeArray<float3> dirs;
+            [ReadOnly] public NativeArray<float3> shafts;
+            public float shaftStrength;
             [WriteOnly] public NativeArray<byte> exposure;
 
             byte Occ(int3 i) => occupancy[(i.y * dims.z + i.z) * dims.x + i.x];
@@ -200,18 +224,28 @@ namespace DitherPipeline.World
                 float3 start = (float3)me + 0.5f;
                 int open = 0;
                 for (int r = 0; r < dirs.Length; r++)
+                    if (Open(start, dirs[r])) open++;
+                float sky = open / (float)dirs.Length;
+                if (shafts.Length > 0)
                 {
-                    float3 d = dirs[r];
-                    bool blocked = false;
-                    for (float t = 1.2f; t < 110f; t += 0.7f)
-                    {
-                        int3 c = (int3)floor(start + d * t);
-                        if (c.y >= dims.y || c.x < 0 || c.z < 0 || c.x >= dims.x || c.z >= dims.z) break; // sky
-                        if (c.y < 0 || Occ(c) != 0) { blocked = true; break; }
-                    }
-                    if (!blocked) open++;
+                    int lit = 0;
+                    for (int r = 0; r < shafts.Length; r++)
+                        if (Open(start, shafts[r])) lit++;
+                    sky = max(sky, lit / (float)shafts.Length * shaftStrength);
                 }
-                exposure[index] = (byte)clamp((int)round(open * 255f / dirs.Length), 0, 255);
+                exposure[index] = (byte)clamp((int)round(sky * 255f), 0, 255);
+            }
+
+            /// <summary>True when a ray from a cell reaches the sky (leaves the grid other than through the bottom).</summary>
+            bool Open(float3 start, float3 d)
+            {
+                for (float t = 1.2f; t < max(110f, dims.y * 1.3f); t += 0.7f)
+                {
+                    int3 c = (int3)floor(start + d * t);
+                    if (c.y >= dims.y || c.x < 0 || c.z < 0 || c.x >= dims.x || c.z >= dims.z) return true; // sky
+                    if (c.y < 0 || Occ(c) != 0) return false;
+                }
+                return true;
             }
         }
     }

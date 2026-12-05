@@ -353,10 +353,16 @@ namespace DitherPipeline.Editor
                                 if (col.r > AbyssField.WallRadius(pp, col, ty)) c = new Color32(60, 55, 50, 255);
                                 else if (AbyssTiers.Edge(pp, k, xz) > 0f)
                                 {
-                                    float h = Mathf.InverseLerp(ty - pp.tierHills, ty + pp.tierHills, AbyssTiers.TopY(pp, k, xz));
+                                    float h = Mathf.InverseLerp(ty - pp.tierRelief - pp.terraceStep, ty + pp.tierRelief + pp.terraceStep, AbyssTiers.TopY(pp, k, xz));
                                     c = Color32.Lerp(new Color32(50, 85, 40, 255), new Color32(130, 160, 80, 255), h);
                                 }
+                                else if (col.spire >= 0 && col.spireDist < pp.tierFeatures[col.spire].z + pp.tierFeatures[col.spire].w) c = new Color32(200, 40, 40, 255);
+                                else if (k < AbyssTiers.MaxTiers && col.bW[k] > 0f) c = new Color32(190, 110, 50, 255);
                                 else c = new Color32(205, 214, 224, 255);
+                                if (k < AbyssTiers.MaxTiers && col.tEdge[k] > 0f && col.tMesaW[k] > 0f && col.tMesaTop[k] > col.tTop[k] + 5f)
+                                    c = Color32.Lerp(new Color32(150, 120, 80, 255), new Color32(235, 200, 150, 255), Mathf.InverseLerp(col.tTop[k], col.tTop[k] + pp.mesaHeight.y, col.tMesaTop[k]));
+                                if (k < AbyssTiers.MaxTiers && col.tEdge[k] > 0f && col.tWater[k] > AbyssField.NoWater + 1f) c = new Color32(60, 110, 200, 255);
+                                if (col.sky < 0f) c = new Color32(250, 230, 120, 255);
                                 px[j * res + i] = c;
                             }
                         tex.SetPixels32(px);
@@ -474,6 +480,115 @@ namespace DitherPipeline.Editor
                     Shot($"view_tier_{k}_well", tpos + Vector3.up * 2.2f, tpos - outward * 300f - Vector3.up * 40f);
                     Shot($"view_tier_{k}_along", tpos + Vector3.up * 2.2f, tpos + tangent * 300f + Vector3.up * 5f);
                     Shot($"view_tier_{k}_air", tpos - outward * 250f + tangent * 200f + Vector3.up * 160f, tpos);
+                }
+
+                // Bridges, connector spires and skylights.
+                Debug.Log($"[Abyss] Tier features: {p.bridgeCount} bridges, {p.spireCount} spires, {p.skylightCount} skylights ({p.tierFeatures.Length}/{p.tierFeatures.Capacity} records)");
+                // Vertical density sections (rock dark, air light) along a line, for judging shapes the renders are too dark for.
+                void VSection(string name, Vector2 from, Vector2 to, float yLo, float yHi, int w)
+                {
+                    int hgt = Mathf.Max(16, Mathf.RoundToInt(w * (yHi - yLo) / Mathf.Max(1f, Vector2.Distance(from, to))));
+                    var tex = new Texture2D(w, hgt, TextureFormat.RGB24, false);
+                    var px = new Color32[w * hgt];
+                    for (int i = 0; i < w; i++)
+                    {
+                        var xz2 = Vector2.Lerp(from, to, (i + 0.5f) / w);
+                        var col = AbyssField.Column(p, new float2(xz2.x, xz2.y));
+                        for (int j = 0; j < hgt; j++)
+                        {
+                            float y = Mathf.Lerp(yLo, yHi, (j + 0.5f) / hgt);
+                            px[j * w + i] = AbyssField.Density(p, col, new float3(xz2.x, y, xz2.y)) > 0f ? new Color32(60, 55, 50, 255) : new Color32(205, 214, 224, 255);
+                        }
+                    }
+                    tex.SetPixels32(px);
+                    tex.Apply();
+                    File.WriteAllBytes(Path.Combine(outDir, name + ".png"), tex.EncodeToPNG());
+                    UnityEngine.Object.DestroyImmediate(tex);
+                }
+                for (int i = 0; i < Mathf.Min(3, p.bridgeCount); i++)
+                {
+                    AbyssTiers.Bridge(p, i, out var ba, out var bb, out _);
+                    var a2 = new Vector2(ba.x, ba.z); var b2 = new Vector2(bb.x, bb.z); var dd = (b2 - a2).normalized;
+                    VSection($"section_bridge_{i}", a2 - dd * 40f, b2 + dd * 40f, Mathf.Min(ba.y, bb.y) - 70f, Mathf.Max(ba.y, bb.y) + 20f, 400);
+                    var m2 = (a2 + b2) * 0.5f; var s2 = new Vector2(-dd.y, dd.x);
+                    VSection($"section_bridge_{i}_across", m2 - s2 * 60f, m2 + s2 * 60f, Mathf.Min(ba.y, bb.y) - 50f, Mathf.Max(ba.y, bb.y) + 15f, 240);
+                }
+                if (p.spireCount > 0)
+                {
+                    AbyssTiers.Spire(p, 0, out var stop2, out float sr2, out float sbot2, out _);
+                    var c2 = new Vector2(stop2.x, stop2.z); var o2 = c2.normalized;
+                    VSection("section_spire", c2 - o2 * (sr2 * 2.5f + 40f), c2 + o2 * (sr2 * 2.5f + 120f), sbot2 - 40f, stop2.y + 40f, 360);
+                    VSection("section_spire_top", c2 - o2 * (sr2 * 1.6f), c2 + o2 * (sr2 * 1.6f + 60f), stop2.y - 110f, stop2.y + 15f, 400);
+                }
+
+                var shownTiers = new HashSet<int>();
+                for (int i = 0; i < p.bridgeCount && shownTiers.Count < 2; i++)
+                {
+                    AbyssTiers.Bridge(p, i, out var ba, out var bb, out int bk);
+                    if (!shownTiers.Add(bk)) continue;
+                    float blen = Vector3.Distance(ba, bb);
+                    Debug.Log($"[Abyss] Bridge {i} on tier {bk}: {ba} -> {bb}, {blen:0} m");
+                    var along = (bb - ba).normalized;
+                    var side = new Vector3(-along.z, 0f, along.x);
+                    var mid = (ba + bb) * 0.5f;
+                    Preview(mid, $"at bridge {i}");
+                    Shot($"view_bridge_{bk}", ba - along * 12f + Vector3.up * 2.4f, bb + Vector3.up * 1.5f);
+                    Shot($"view_bridge_{bk}_side", mid + side * (blen * 0.9f + 40f) - Vector3.up * 25f, mid - Vector3.up * 10f);
+                }
+                if (p.spireCount > 0)
+                {
+                    AbyssTiers.Spire(p, 0, out var stop, out float sr, out float sbot, out int sk);
+                    Debug.Log($"[Abyss] Spire 0 from tier {sk}: top {stop}, radius {sr:0}, down to {sbot:0} ({stop.y - sbot:0} m)");
+                    var outward = new Vector3(stop.x, 0f, stop.z).normalized;
+                    var tangent = new Vector3(-outward.z, 0f, outward.x);
+                    var eye = stop + outward * (sr + 160f) + tangent * 120f - Vector3.up * (stop.y - sbot) * 0.35f;
+                    Preview(stop, "at the top of a spire");
+                    Shot("view_spire_top", stop + Vector3.up * 2.2f + tangent * (sr * 0.5f), stop + outward * 120f - Vector3.up * 60f);
+                    var midY = (stop.y + sbot) * 0.5f;
+                    Preview(new Vector3(stop.x, midY, stop.z), "half way down a spire");
+                    Shot("view_spire_side", eye, new Vector3(stop.x, midY + 60f, stop.z));
+                    // Standing on the ledge half way down: find the ledge top by marching down at the ledge's radius.
+                    float2 lxz = new float2(stop.x, stop.z) + new float2(outward.x, outward.z) * (sr + 2.5f);
+                    float ly = AbyssField.SurfaceY(p, lxz, midY + 20f, midY - 60f);
+                    var lpos = new Vector3(lxz.x, ly, lxz.y);
+                    Shot("view_spire_ledge", lpos + Vector3.up * 2f + outward * 1f, lpos + tangent * 25f - Vector3.up * 3f);
+                }
+                if (p.skylightCount > 0)
+                {
+                    AbyssTiers.Skylight(p, 0, out var sc, out float srad);
+                    float2 sxz = new float2(sc.x, sc.y);
+                    var outward = new Vector3(sc.x, 0f, sc.y).normalized;
+                    Debug.Log($"[Abyss] Skylight 0 at {sc}, radius {srad:0}");
+                    if (p.tierCount > 0 && AbyssTiers.Edge(p, 0, sxz) > 5f)
+                    {
+                        float fy = AbyssField.SurfaceY(p, sxz, AbyssTiers.TierY(p, 0) + 60f, AbyssTiers.TierY(p, 0) - 120f);
+                        var fpos = new Vector3(sc.x, fy, sc.y);
+                        Preview(fpos, "under a skylight");
+                        Shot("view_skylight_forest", fpos + Vector3.up * 2.2f - outward * (srad * 0.8f), fpos + outward * 60f + Vector3.up * 4f);
+                        Shot("view_skylight_up", fpos + Vector3.up * 2.2f - outward * (srad * 1.6f), fpos + Vector3.up * 500f);
+                    }
+                    float hy = AbyssField.SurfaceY(p, sxz + new float2(outward.x, outward.z) * (srad + 30f), settings.rimY + 200f, settings.rimY - 200f);
+                    var rim = new Vector3(sc.x, hy, sc.y) + outward * (srad + 30f);
+                    Preview(rim, "at a skylight's rim");
+                    Shot("view_skylight_rim", rim + Vector3.up * 14f + outward * 25f, new Vector3(sc.x, hy - 200f, sc.y) - outward * srad * 0.6f);
+                }
+
+                // The whole first layer in section, along two lines through the axis: tiers, terraces, mesas, water.
+                {
+                    float ext2 = p.bellRadius * 1.1f, yTop = settings.rimY + 40f, yBot = settings.rimY - settings.layerDepth - 100f;
+                    VSection("section_layer_x", new Vector2(-ext2, 37f), new Vector2(ext2, 37f), yBot, yTop, 1400);
+                    VSection("section_layer_z", new Vector2(-61f, -ext2), new Vector2(-61f, ext2), yBot, yTop, 1400);
+                }
+                var tierFalls = AbyssFeatures.FindTierOutlets(p);
+                Debug.Log($"[Abyss] Tier waterfalls: {tierFalls.Count} " + string.Join(", ", tierFalls.Select(o => $"tier {o.tier} {o.lip.y - o.bottomY:0} m")));
+                if (tierFalls.Count > 0)
+                {
+                    var o = tierFalls[0];
+                    var side = new Vector3(-o.dir.z, 0f, o.dir.x);
+                    var eye = o.lip + o.dir * 70f + side * 60f - Vector3.up * 30f;
+                    Preview(eye, "at a tier waterfall");
+                    Shot("view_tier_waterfall", eye, o.lip + o.dir * 6f - Vector3.up * 40f);
+                    Shot("view_tier_river", o.lip - o.dir * 45f + Vector3.up * 3f, o.lip + o.dir * 30f - Vector3.up * 20f);
                 }
 
                 // On a ledge part of the way down: along the wall, out across the shaft, and down into it.
