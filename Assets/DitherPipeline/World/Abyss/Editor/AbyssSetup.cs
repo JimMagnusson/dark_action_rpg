@@ -22,9 +22,18 @@ namespace DitherPipeline.Editor
     public static class AbyssSetup
     {
         public const string Folder = "Assets/DitherPipeline/World/Abyss";
+        public const string MistSettingsPath = Folder + "/AbyssMistSettings.asset";
         public const string SettingsPath = Folder + "/AbyssSettings.asset";
         public const string ScenePath = Folder + "/Abyss.unity";
         const string MatFolder = "Assets/DitherPipeline/Materials";
+
+        [MenuItem("Tools/Dither Pipeline/Abyss/Select Mist Settings")]
+        public static void SelectMistSettings()
+        {
+            var settings = EnsureAssets();
+            Selection.activeObject = settings.mistSettings;
+            EditorGUIUtility.PingObject(settings.mistSettings);
+        }
 
         [MenuItem("Tools/Dither Pipeline/Abyss/Create Abyss Scene")]
         public static void CreateSceneMenu()
@@ -67,6 +76,13 @@ namespace DitherPipeline.Editor
             {
                 settings = ScriptableObject.CreateInstance<AbyssSettings>();
                 AssetDatabase.CreateAsset(settings, SettingsPath);
+            }
+            if (settings.mistSettings == null)
+            {
+                var mist = AssetDatabase.LoadAssetAtPath<AbyssMistSettings>(MistSettingsPath);
+                if (mist == null) { mist = ScriptableObject.CreateInstance<AbyssMistSettings>(); AssetDatabase.CreateAsset(mist, MistSettingsPath); }
+                settings.mistSettings = mist;
+                EditorUtility.SetDirty(settings);
             }
             var shader = Shader.Find(DitherTestSceneBuilder.ShaderName);
             var ramp = AssetDatabase.LoadAssetAtPath<Texture2D>(DitherTextureGenerator.RampPath);

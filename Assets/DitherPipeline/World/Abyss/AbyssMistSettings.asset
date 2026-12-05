@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c9e1a7b5d2f4086a1b3c5d7e9f0a2b4, type: 3}
+  m_Name: AbyssMistSettings
+  m_EditorClassIdentifier: Assembly-CSharp::DitherPipeline.World.AbyssMistSettings
+  marchSteps: 64
+  mistMaxDistance: 1500
+  mistClearRadius: 6
+  mistFullRadius: 35
+  topDepth: 40
+  verticalFade: 80
+  bankScale: 300
+  bankSquash: 1.5
+  puffCoverage: 0.00875
+  bankEdge: 0.06
+  thinMist: 0.2
+  floorBoost: 0.4
+  floorBoostHeight: 10
+  floorBoostThickness: 60
+  patternScale: 140
+  verticalSquash: 2.5
+  cutoff: 0.77
+  ditherAmount: 0.8
+  wind: {x: 2.5, y: 0, z: 1.2}
+  fromMistMaterial: 1
+  row: 14
+  ambient: 0.75
+  wrap: 0.25
+  brightness: 1
+  enclosedAmbient: 0.5
+  shadeDither: 1
+  lightFactor: 2
+  distanceDitherFade: 0

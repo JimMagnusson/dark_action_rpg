@@ -7,8 +7,9 @@ using UnityEngine;
 namespace DitherPipeline.Editor
 {
     /// <summary>
-    /// A fast look-dev check (a minute instead of the full batch check): builds one preview on tier 1 and
-    /// renders the same view with different render options, to see what causes what.
+    /// A fast look-dev check (a couple of minutes instead of the full batch check): builds one preview on tier 1
+    /// and renders a few views three ways: with the 3D mist, with the flat tier haze sheets instead, and with
+    /// neither. The settings asset is restored afterwards (only changed in memory).
     /// Batch: -executeMethod DitherPipeline.Editor.AbyssQuickShots.Run -worldOut DIR
     /// </summary>
     public static class AbyssQuickShots
@@ -17,9 +18,12 @@ namespace DitherPipeline.Editor
         {
             string outDir = GetArg("-worldOut") ?? Path.GetFullPath(Path.Combine(Application.dataPath, "..", "WorldCheck"));
             Directory.CreateDirectory(outDir);
+            AbyssSettings settings = null;
+            bool hazeWas = false;
             try
             {
-                var settings = AbyssSetup.EnsureAssets();
+                settings = AbyssSetup.EnsureAssets();
+                hazeWas = settings.tierHaze;
                 if (!File.Exists(AbyssSetup.ScenePath)) AbyssSetup.CreateScene(settings);
                 else EditorSceneManager.OpenScene(AbyssSetup.ScenePath);
                 var streamer = Object.FindFirstObjectByType<AbyssStreamer>();
@@ -27,59 +31,53 @@ namespace DitherPipeline.Editor
                 if (!AbyssTiers.FindTop(p, 1, p.wellRadius + 260f, 0.6f + 1.9f, out var tpos)) { Debug.LogError("[Abyss] No tier 1 floor"); return; }
                 var outward = new Vector3(tpos.x, 0f, tpos.z).normalized;
                 var tangent = new Vector3(-outward.z, 0f, outward.x);
-                var root = streamer.BuildEditorPreview(tpos);
 
                 var cam = Camera.main;
                 var vfog = cam.GetComponent<AbyssVolumetricFog>();
-                var fade = cam.GetComponent<DitherDistanceFade>();
-                var light = Object.FindFirstObjectByType<Light>();
-                var scatter = root.transform.Find("Scatter");
-                Vector3 eye = tpos - outward * 250f + tangent * 200f + Vector3.up * 160f;
+                float gap0 = AbyssTiers.TierY(p, 0) - p.tierSpacing * 0.7f;
+                Debug.Log($"[Abyss] Quick shots: tier 1 floor at {tpos}, haze band 0 at y {gap0:0}, band 1 at y {AbyssTiers.TierY(p, 1) - p.tierSpacing * 0.7f:0}");
 
-                void Shot(string name)
+                // (eye, target) pairs: above the band looking down on it, inside the gap looking across, and on the floor looking up into it.
+                var views = new (string name, Vector3 eye, Vector3 at)[]
                 {
-                    cam.transform.position = eye;
-                    cam.transform.LookAt(tpos);
-                    DitherPreviewRenderer.Render(Path.Combine(outDir, name + ".png"), 360, 3);
-                    Debug.Log($"[Abyss] Shot {name}: _DitherDistanceFade = {Shader.GetGlobalVector("_DitherDistanceFade")}, cam at {cam.transform.position}, looking at {tpos}");
+                    ("above", tpos - outward * 250f + tangent * 200f + Vector3.up * 160f, tpos),
+                    ("across", tpos + Vector3.up * 60f - tangent * 150f, tpos + tangent * 500f + Vector3.up * 40f - outward * 150f),
+                    ("floor", tpos + Vector3.up * 8f, tpos + tangent * 300f + Vector3.up * 90f),
+                    ("eye", tpos + Vector3.up * 3f, tpos - outward * 400f + Vector3.up * 3f),
+                };
+
+                void Shots(string variant)
+                {
+                    foreach (var v in views)
+                    {
+                        cam.transform.position = v.eye;
+                        cam.transform.LookAt(v.at);
+                        DitherPreviewRenderer.Render(Path.Combine(outDir, $"q_{v.name}_{variant}.png"), 360, 3);
+                    }
                 }
 
-                {
-                    var ray = new Ray(eye, (tpos - eye).normalized);
-                    var hits = new System.Collections.Generic.List<string>();
-                    foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
-                        if (r.enabled && r.bounds.IntersectRay(ray, out float d) && d < 400f)
-                            hits.Add($"{d:0}m {r.name} [{(r.sharedMaterial != null ? r.sharedMaterial.name + " / " + r.sharedMaterial.shader.name : "none")}] bounds {r.bounds.size}");
-                    hits.Sort((a, b) => float.Parse(a.Split('m')[0]).CompareTo(float.Parse(b.Split('m')[0])));
-                    Debug.Log("[Abyss] Along the view ray:\n" + string.Join("\n", hits.GetRange(0, Mathf.Min(15, hits.Count))));
-                }
-                Shot("q_base");
+                settings.tierHaze = false;
+                streamer.BuildEditorPreview(tpos);
+                if (vfog != null) vfog.enabled = true;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                Shots("mist3d");
+                Debug.Log($"[Abyss] 3D mist shots in {sw.ElapsedMilliseconds} ms");
                 if (vfog != null) vfog.enabled = false;
-                Shot("q_nofog");
-                if (fade != null) { fade.farStrength = 0f; fade.start = 1f; fade.end = 2f; fade.SendMessage("OnValidate"); }
-                Shot("q_nofog_nodither");
-                if (scatter != null) scatter.gameObject.SetActive(false);
-                Shot("q_nofog_nodither_noscatter");
-                if (light != null) light.shadows = LightShadows.None;
-                Shot("q_nofog_nodither_noscatter_noshadow");
-                var rd = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRendererData>("Assets/Settings/PC_Renderer.asset");
-                var ssao = rd != null ? rd.rendererFeatures.Find(f => f != null && f.name == "ScreenSpaceAmbientOcclusion") : null;
-                if (ssao != null)
-                {
-                    ssao.SetActive(false);
-                    Shot("q_nofog_nodither_noscatter_noshadow_nossao");
-                    if (fade != null) { fade.farStrength = 0.1f; fade.start = 40f; fade.end = 300f; fade.SendMessage("OnValidate"); }
-                    if (vfog != null) vfog.enabled = true;
-                    if (scatter != null) scatter.gameObject.SetActive(true);
-                    if (light != null) light.shadows = LightShadows.Soft;
-                    Shot("q_nossao_everything_else_on");
-                    ssao.SetActive(true);
-                }
-                else Debug.LogWarning("[Abyss] SSAO feature not found");
+                Shots("off");
+
+                AbyssStreamer.ClearEditorPreview();
+                settings.tierHaze = true;
+                streamer.BuildEditorPreview(tpos);
+                Shots("sheets");
+                if (vfog != null) vfog.enabled = true;
                 Debug.Log("[Abyss] Quick shots done: " + outDir);
             }
             catch (System.Exception e) { Debug.LogException(e); }
-            finally { AbyssStreamer.ClearEditorPreview(); }
+            finally
+            {
+                if (settings != null) settings.tierHaze = hazeWas;
+                AbyssStreamer.ClearEditorPreview();
+            }
         }
 
         static string GetArg(string name)

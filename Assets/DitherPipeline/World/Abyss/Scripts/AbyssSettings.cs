@@ -261,8 +261,10 @@ namespace DitherPipeline.World
         [Header("Debug")]
         [Tooltip("Distance, depth and height fog on the camera. Off for now to judge draw distance; applied live in play mode.")]
         public bool fogEnabled = false;
-        [Tooltip("Raymarched volumetric fog (AbyssVolumetricFog on the camera): haze, valley fog on the tiers and light shafts. Applied live; V toggles it while playing.")]
+        [Tooltip("3D dithered mist (AbyssVolumetricFog on the camera): the tier haze look as a volume in the gaps between tiers. Applied live; V toggles it while playing.")]
         public bool volumetricFog = true;
+        [Tooltip("All the mist values to tune (puff size and frequency, thin mist, distances, shading). Applied live.")]
+        public AbyssMistSettings mistSettings;
 
         [Header("Palette rows")]
         public int paletteRows = 16;

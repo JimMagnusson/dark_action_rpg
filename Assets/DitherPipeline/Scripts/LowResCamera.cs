@@ -13,11 +13,16 @@ namespace DitherPipeline
     ///
     /// Runtime keys:  ] or =  next resolution preset   [ or -  previous preset
     ///                G  cycle dither grain size (1-4 px)   P / Shift+P  palette (PaletteSwitcher)
-    ///                0  back to the starting resolution and grain   H  toggle the label
+    ///                T  choppy / smooth animation   0  back to the standard preset (DitherLookPreset)   H  toggle the label
     /// </summary>
     [RequireComponent(typeof(Camera))]
     public class LowResCamera : MonoBehaviour
     {
+        [Tooltip("Start from the standard look (Resources/DitherLookPreset, or the preset below): resolution, grain, palette, pattern and choppy animation. 0 resets to it in Play mode.")]
+        public bool usePreset = true;
+        [Tooltip("Empty = the standard preset (Resources/DitherLookPreset).")]
+        public DitherLookPreset preset;
+
         [Tooltip("Internal render height in pixels. The look is tuned around 320-480. Can be changed while playing.")]
         [Range(90, 1080)] public int internalHeight = 1080;
 
@@ -54,6 +59,8 @@ namespace DitherPipeline
         void OnEnable()
         {
             _cam = GetComponent<Camera>();
+            var p = ActivePreset;
+            if (p != null) { internalHeight = p.internalHeight; grainSize = p.grainSize; }
             _startHeight = internalHeight;
             _startGrain = grainSize;
             CreatePresenter();
@@ -61,6 +68,23 @@ namespace DitherPipeline
             ApplyGrain();
             if (addPaletteSwitcher && GetComponent<PaletteSwitcher>() == null)
                 gameObject.AddComponent<PaletteSwitcher>();
+            ShowLabel();
+        }
+
+        /// <summary>The preset this camera starts from (null when usePreset is off or there is none).</summary>
+        public DitherLookPreset ActivePreset => usePreset ? (preset != null ? preset : DitherLookPreset.Standard) : null;
+
+        /// <summary>Back to the preset (or the starting resolution and grain without one): resolution, grain, palette, pattern, animation.</summary>
+        public void ResetToPreset()
+        {
+            var p = ActivePreset;
+            internalHeight = p != null ? p.internalHeight : _startHeight;
+            grainSize = p != null ? p.grainSize : _startGrain;
+            if (p != null)
+            {
+                if (TryGetComponent<PaletteSwitcher>(out var ps)) ps.ApplyPreset(p);
+                p.ApplyAnimation();
+            }
             ShowLabel();
         }
 
@@ -95,14 +119,14 @@ namespace DitherPipeline
                 if (kb.rightBracketKey.wasPressedThisFrame || kb.equalsKey.wasPressedThisFrame || kb.numpadPlusKey.wasPressedThisFrame) StepPreset(+1);
                 if (kb.leftBracketKey.wasPressedThisFrame || kb.minusKey.wasPressedThisFrame || kb.numpadMinusKey.wasPressedThisFrame) StepPreset(-1);
                 if (kb.gKey.wasPressedThisFrame) grainSize = grainSize % 4 + 1;
-                if (kb.digit0Key.wasPressedThisFrame) { internalHeight = _startHeight; grainSize = _startGrain; ShowLabel(); }
+                if (kb.digit0Key.wasPressedThisFrame) ResetToPreset();
                 if (kb.hKey.wasPressedThisFrame) { showLabel = !showLabel; ShowLabel(); }
             }
 #else
             if (Input.GetKeyDown(KeyCode.RightBracket) || Input.GetKeyDown(KeyCode.Equals)) StepPreset(+1);
             if (Input.GetKeyDown(KeyCode.LeftBracket) || Input.GetKeyDown(KeyCode.Minus)) StepPreset(-1);
             if (Input.GetKeyDown(KeyCode.G)) grainSize = grainSize % 4 + 1;
-            if (Input.GetKeyDown(KeyCode.Alpha0)) { internalHeight = _startHeight; grainSize = _startGrain; ShowLabel(); }
+            if (Input.GetKeyDown(KeyCode.Alpha0)) ResetToPreset();
             if (Input.GetKeyDown(KeyCode.H)) { showLabel = !showLabel; ShowLabel(); }
 #endif
             if (grainSize != _lastGrain) { ApplyGrain(); ShowLabel(); }
@@ -142,7 +166,7 @@ namespace DitherPipeline
             var sb = new System.Text.StringBuilder();
             sb.Append($"Internal res: {_rt.width} x {_rt.height}    Grain: {grainSize} px");
             foreach (var kv in _info) sb.Append($"    {kv.Key}: {kv.Value}");
-            sb.Append("\n[ / ] resolution    G grain    P / Shift+P palette    N / Shift+N pattern    0 reset    H hide");
+            sb.Append("\n[ / ] resolution    G grain    P / Shift+P palette    N / Shift+N pattern    T choppy anim    0 standard preset    H hide");
             _label.text = sb.ToString();
         }
 

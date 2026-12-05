@@ -43,8 +43,29 @@ namespace DitherPipeline
             if (paletteSet == null) paletteSet = Resources.Load<DitherPaletteSet>("DitherPaletteSet");
             _index = startIndex;
             _pattern = paletteSet != null ? Mathf.Max(0, paletteSet.patterns.FindIndex(p => p.name == startPattern)) : 0;
+            var lowRes = GetComponent<LowResCamera>();
+            var preset = lowRes != null ? lowRes.ActivePreset : null;
+            if (preset != null) SelectByName(preset);
             Apply();
             ApplyPattern();
+        }
+
+        /// <summary>Switches to the preset's palette and pattern (by name; empty or unknown names leave them as they are).</summary>
+        public void ApplyPreset(DitherLookPreset preset)
+        {
+            if (preset == null) return;
+            SelectByName(preset);
+            Apply();
+            ApplyPattern();
+        }
+
+        void SelectByName(DitherLookPreset preset)
+        {
+            if (paletteSet == null) return;
+            int pi = string.IsNullOrEmpty(preset.palette) ? -1 : paletteSet.palettes.FindIndex(e => e.name == preset.palette);
+            if (pi >= 0) _index = pi;
+            int ti = string.IsNullOrEmpty(preset.pattern) ? -1 : paletteSet.patterns.FindIndex(e => e.name == preset.pattern);
+            if (ti >= 0) _pattern = ti;
         }
 
         void OnDisable()

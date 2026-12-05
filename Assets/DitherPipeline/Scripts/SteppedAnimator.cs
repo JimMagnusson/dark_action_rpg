@@ -18,7 +18,13 @@ namespace DitherPipeline
         Animator _animator;
         float _accumulated;
 
-        void Awake() => _animator = GetComponent<Animator>();
+        void Awake()
+        {
+            _animator = GetComponent<Animator>();
+            // The standard look decides whether animation starts choppy, and at what frame rate.
+            var p = DitherLookPreset.Standard;
+            if (p != null) { stepped = p.choppyAnimation; framesPerSecond = p.animationFps; }
+        }
 
         void Update()
         {

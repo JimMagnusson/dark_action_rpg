@@ -2,6 +2,9 @@ using UnityEngine;
 
 namespace DitherPipeline
 {
+    /// <summary>A linked component that decides itself whether the fade may run (not just whether it is enabled).</summary>
+    public interface IDitherFadeGate { bool AllowDitherFade { get; } }
+
     /// <summary>
     /// Less dither on far surfaces. Distant terrain covers only a few pixels per feature, so full-strength
     /// dither there turns into salt-and-pepper noise; fading it out with distance leaves flat palette bands.
@@ -9,7 +12,7 @@ namespace DitherPipeline
     ///
     /// Careful: with only a few palette bands, dark areas need the dither to stay visible: without it,
     /// anything below half a band rounds to the darkest colour. So it can be linked to another component
-    /// (the Abyss volumetric fog, which lifts far brightness) and is only active while that one is.
+    /// (or to an IDitherFadeGate, such as the Abyss mist, which decides itself) and is only active while that one allows it.
     /// </summary>
     [ExecuteAlways]
     public class DitherDistanceFade : MonoBehaviour
@@ -34,7 +37,7 @@ namespace DitherPipeline
         /// state (it may still read as enabled while it is being disabled).</summary>
         public void Apply(bool? linkedActive = null)
         {
-            bool linked = linkedActive ?? (linkedTo == null || linkedTo.isActiveAndEnabled);
+            bool linked = linkedActive ?? (linkedTo == null || (linkedTo is IDitherFadeGate gate ? gate.AllowDitherFade : linkedTo.isActiveAndEnabled));
             bool active = isActiveAndEnabled && linked;
             Shader.SetGlobalVector(FadeId, active ? new Vector4(start, Mathf.Max(end, start + 0.01f), farStrength, 0f) : Vector4.zero);
         }

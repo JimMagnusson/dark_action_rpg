@@ -490,6 +490,7 @@ MonoBehaviour:
   mistMaterial: {fileID: 2100000, guid: 29b87b1d4897ca145b3c4df0f7595be8, type: 2}
   fogEnabled: 0
   volumetricFog: 1
+  mistSettings: {fileID: 11400000, guid: 9a4b6c8d0e2f41a3b5c7d9e1f3a5b7c9, type: 2}
   paletteRows: 16
   groundRow: 9
   forestFloorRow: 1
