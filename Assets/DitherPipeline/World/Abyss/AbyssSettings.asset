@@ -13,48 +13,49 @@ MonoBehaviour:
   m_Name: AbyssSettings
   m_EditorClassIdentifier: Assembly-CSharp::DitherPipeline.World.AbyssSettings
   seed: 1337
-  pitRadius: 370
-  pitShapeAmp: 0.22
+  pitRadius: 540
+  pitShapeAmp: 0.18
   rimY: 8
-  pitFloorY: -300
-  floorNoise: 14
-  talus: 18
+  pitFloorY: -560
+  floorNoise: 20
+  talus: 30
   lakeLevelAboveFloor: -3
-  ledgeSpacing: 50
-  ledgeWidth: 15
+  ledgeSpacing: 55
+  ledgeWidth: 14
   ledgeVariation: 7
   undercut: 7
   wallNoiseAmp: 7
   wallNoiseScale: 0.03
   wallNoiseStretch: 2.4
-  spiralPitch: 210
+  spiralPitch: 340
   spiralWidth: 7
   spiralThickness: 5
   spiralStartAngle: 200
   plateauHills: 7
-  beltStart: 640
-  beltEnd: 1080
-  beltHeight: 150
+  beltStart: 860
+  beltEnd: 1250
+  beltHeight: 160
   terraceSpacing: 26
   terraceSharpness: 0.9
-  mountainStart: 1020
-  mountainEnd: 1420
+  mountainStart: 1200
+  mountainEnd: 1580
   mountainHeight: 240
-  edgeStart: 1480
-  edgeEnd: 1760
+  edgeStart: 1620
+  edgeEnd: 1880
   edgeHeight: 470
   maxHeight: 490
-  warpAmp: 140
+  warpAmp: 120
   warpScale: 0.0016
   canyonFrequency: 0.5
   canyonWidth: 75
   canyonSlope: 0.07
   riverWidth: 14
   riverDepth: 3
-  pillarCell: 110
+  pillarCell: 140
   pillarChance: 0.45
-  pillarRadiusMin: 9
-  pillarRadiusMax: 22
+  pillarRadiusMin: 12
+  pillarRadiusMax: 30
+  pillarTopDepth: {x: 0.06, y: 0.6}
   baseChunkSize: 32
   cellsPerChunk: 32
   rootLevel: 5
@@ -65,6 +66,249 @@ MonoBehaviour:
   exposureCell: 16
   exposureRays: 24
   exposureMin: 0.35
+  layers:
+  - name: Boulders
+    enabled: 1
+    cellSize: 16
+    maxLevel: 3
+    maxDensity: 0.35
+    densityFrequency: 0.01
+    densityLow: 0.3
+    densityHigh: 0.75
+    forestWeight: 0
+    minNormalY: 0.35
+    maxNormalY: 1
+    minExposure: 0
+    maxExposure: 1
+    minY: -10000
+    maxY: 10000
+    region: 0
+    avoidWater: 1
+    avoidPath: 1
+    clearance: 3
+    scaleRange: {x: 1.6, y: 4.2}
+    alignToNormal: 0.6
+    maxTilt: 5
+    sink: 0.35
+    hang: 0
+    meshKind: 3
+    variantCount: 6
+    customMeshes: []
+    patchInfluence: 0.6
+    patchFrequency: 0.01
+    materials:
+    - {fileID: 2100000, guid: 9672747a5d947364cb3f4c10570679a3, type: 2}
+    castShadows: 1
+    renderDistance: 700
+    collider: 3
+    colliderRadius: 1.1
+    colliderHeight: 4
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 60
+  - name: Pines
+    enabled: 1
+    cellSize: 8
+    maxLevel: 3
+    maxDensity: 0.55
+    densityFrequency: 0.01
+    densityLow: 0.25
+    densityHigh: 0.6
+    forestWeight: 0.85
+    minNormalY: 0.8
+    maxNormalY: 1
+    minExposure: 0.45
+    maxExposure: 1
+    minY: -52
+    maxY: 10000
+    region: 0
+    avoidWater: 1
+    avoidPath: 1
+    clearance: 1.6
+    scaleRange: {x: 0.8, y: 1.35}
+    alignToNormal: 0
+    maxTilt: 4
+    sink: 0.3
+    hang: 0
+    meshKind: 1
+    variantCount: 6
+    customMeshes: []
+    patchInfluence: 0.6
+    patchFrequency: 0.01
+    materials:
+    - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
+    - {fileID: 2100000, guid: bd178f0c8d85a20479e44237902f131c, type: 2}
+    castShadows: 1
+    renderDistance: 750
+    collider: 1
+    colliderRadius: 0.35
+    colliderHeight: 6
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 45
+  - name: Dead Trees
+    enabled: 1
+    cellSize: 16
+    maxLevel: 2
+    maxDensity: 0.45
+    densityFrequency: 0.01
+    densityLow: 0.2
+    densityHigh: 0.7
+    forestWeight: 0
+    minNormalY: 0.75
+    maxNormalY: 1
+    minExposure: 0
+    maxExposure: 0.7
+    minY: -10000
+    maxY: -52
+    region: 0
+    avoidWater: 1
+    avoidPath: 1
+    clearance: 2
+    scaleRange: {x: 0.9, y: 1.6}
+    alignToNormal: 0
+    maxTilt: 10
+    sink: 0.3
+    hang: 0
+    meshKind: 0
+    variantCount: 6
+    customMeshes: []
+    patchInfluence: 0.6
+    patchFrequency: 0.01
+    materials:
+    - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
+    castShadows: 1
+    renderDistance: 300
+    collider: 1
+    colliderRadius: 0.3
+    colliderHeight: 5
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 45
+  - name: Hanging Roots
+    enabled: 1
+    cellSize: 4
+    maxLevel: 1
+    maxDensity: 0.3
+    densityFrequency: 0.01
+    densityLow: 0.45
+    densityHigh: 0.8
+    forestWeight: 0
+    minNormalY: -0.25
+    maxNormalY: 0.3
+    minExposure: 0
+    maxExposure: 0.85
+    minY: -10000
+    maxY: 12
+    region: 0
+    avoidWater: 1
+    avoidPath: 0
+    clearance: 0.5
+    scaleRange: {x: 0.8, y: 1.8}
+    alignToNormal: 0
+    maxTilt: 5
+    sink: 0.2
+    hang: 1
+    meshKind: 8
+    variantCount: 6
+    customMeshes: []
+    patchInfluence: 0.6
+    patchFrequency: 0.01
+    materials:
+    - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
+    castShadows: 0
+    renderDistance: 140
+    collider: 0
+    colliderRadius: 0.3
+    colliderHeight: 4
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 40
+  - name: Rocks
+    enabled: 1
+    cellSize: 4
+    maxLevel: 1
+    maxDensity: 0.3
+    densityFrequency: 0.01
+    densityLow: 0.3
+    densityHigh: 0.8
+    forestWeight: 0
+    minNormalY: 0.5
+    maxNormalY: 1
+    minExposure: 0
+    maxExposure: 1
+    minY: -10000
+    maxY: 10000
+    region: 0
+    avoidWater: 1
+    avoidPath: 1
+    clearance: 0.6
+    scaleRange: {x: 0.6, y: 1.6}
+    alignToNormal: 0.7
+    maxTilt: 5
+    sink: 0.15
+    hang: 0
+    meshKind: 2
+    variantCount: 6
+    customMeshes: []
+    patchInfluence: 0.6
+    patchFrequency: 0.01
+    materials:
+    - {fileID: 2100000, guid: 9672747a5d947364cb3f4c10570679a3, type: 2}
+    castShadows: 0
+    renderDistance: 120
+    collider: 0
+    colliderRadius: 0.3
+    colliderHeight: 4
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 40
+  - name: Shrubs
+    enabled: 1
+    cellSize: 2
+    maxLevel: 0
+    maxDensity: 0.35
+    densityFrequency: 0.01
+    densityLow: 0.35
+    densityHigh: 0.75
+    forestWeight: -0.3
+    minNormalY: 0.7
+    maxNormalY: 1
+    minExposure: 0
+    maxExposure: 1
+    minY: -10000
+    maxY: 10000
+    region: 0
+    avoidWater: 1
+    avoidPath: 1
+    clearance: 0.4
+    scaleRange: {x: 1, y: 2.2}
+    alignToNormal: 0
+    maxTilt: 8
+    sink: 0.05
+    hang: 0
+    meshKind: 6
+    variantCount: 6
+    customMeshes: []
+    patchInfluence: 0.6
+    patchFrequency: 0.01
+    materials:
+    - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
+    castShadows: 0
+    renderDistance: 60
+    collider: 0
+    colliderRadius: 0.3
+    colliderHeight: 4
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 40
+  grassEnabled: 1
+  grassPerSquareMetre: 9
+  grassMaxPerChunk: 30000
+  grassHeight: {x: 0.3, y: 0.75}
+  grassWidth: {x: 0.09, y: 0.16}
+  grassMinExposure: 0.35
+  grassMaterial: {fileID: 2100000, guid: 18100d4ce3cd7674385eba832e2349b4, type: 2}
+  waterfalls: 1
+  pitMist: 1
+  mistTopDepth: 160
+  mistLayers: 7
+  waterfallMaterial: {fileID: 2100000, guid: 336db72bf082afe4490aab9410c150fd, type: 2}
+  mistMaterial: {fileID: 2100000, guid: 29b87b1d4897ca145b3c4df0f7595be8, type: 2}
   paletteRows: 16
   groundRow: 9
   forestFloorRow: 1

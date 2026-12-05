@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
 
@@ -13,18 +14,18 @@ namespace DitherPipeline.World
         public int seed = 1337;
 
         [Header("Pit")]
-        public float pitRadius = 370f;
-        [Range(0f, 0.5f)] public float pitShapeAmp = 0.22f;
+        public float pitRadius = 540f;
+        [Range(0f, 0.5f)] public float pitShapeAmp = 0.18f;
         public float rimY = 8f;
-        public float pitFloorY = -300f;
-        public float floorNoise = 14f;
+        public float pitFloorY = -560f;
+        public float floorNoise = 20f;
         [Tooltip("Rubble slope piled up against the pit walls (m).")]
-        public float talus = 18f;
+        public float talus = 30f;
         public float lakeLevelAboveFloor = -3f;
         [Tooltip("Vertical distance between wall ledges (m).")]
-        public float ledgeSpacing = 50f;
+        public float ledgeSpacing = 55f;
         [Tooltip("How far each ledge steps into the pit (m).")]
-        public float ledgeWidth = 15f;
+        public float ledgeWidth = 14f;
         public float ledgeVariation = 7f;
         [Tooltip("Recess under each ledge lip (m): overhangs.")]
         public float undercut = 7f;
@@ -37,7 +38,7 @@ namespace DitherPipeline.World
 
         [Header("Spiral path")]
         [Tooltip("Height lost per full turn around the pit (m).")]
-        public float spiralPitch = 210f;
+        public float spiralPitch = 340f;
         public float spiralWidth = 7f;
         public float spiralThickness = 5f;
         [Tooltip("Angle (degrees) where the path leaves the rim.")]
@@ -45,19 +46,19 @@ namespace DitherPipeline.World
 
         [Header("Zones (distance from the centre, m)")]
         public float plateauHills = 7f;
-        public float beltStart = 640f;
-        public float beltEnd = 1080f;
-        public float beltHeight = 150f;
+        public float beltStart = 860f;
+        public float beltEnd = 1250f;
+        public float beltHeight = 160f;
         public float terraceSpacing = 26f;
         [Range(0.5f, 0.98f)] public float terraceSharpness = 0.9f;
-        public float mountainStart = 1020f;
-        public float mountainEnd = 1420f;
+        public float mountainStart = 1200f;
+        public float mountainEnd = 1580f;
         public float mountainHeight = 240f;
-        public float edgeStart = 1480f;
-        public float edgeEnd = 1760f;
+        public float edgeStart = 1620f;
+        public float edgeEnd = 1880f;
         public float edgeHeight = 470f;
         public float maxHeight = 490f;
-        public float warpAmp = 140f;
+        public float warpAmp = 120f;
         public float warpScale = 0.0016f;
 
         [Header("Canyons and rivers")]
@@ -69,10 +70,12 @@ namespace DitherPipeline.World
         public float riverDepth = 3f;
 
         [Header("Pillars in the pit")]
-        public float pillarCell = 110f;
+        public float pillarCell = 140f;
         [Range(0f, 1f)] public float pillarChance = 0.45f;
-        public float pillarRadiusMin = 9f;
-        public float pillarRadiusMax = 22f;
+        public float pillarRadiusMin = 12f;
+        public float pillarRadiusMax = 30f;
+        [Tooltip("Pillar tops, as a fraction of the pit depth below the rim.")]
+        public Vector2 pillarTopDepth = new Vector2(0.06f, 0.6f);
 
         [Header("Streaming (octree of cubic chunks)")]
         [Tooltip("Edge of a finest-level chunk (m).")]
@@ -94,6 +97,30 @@ namespace DitherPipeline.World
         [Tooltip("Cavity value (vertex G) where the sky is completely hidden.")]
         [Range(0f, 1f)] public float exposureMin = 0.35f;
 
+        [Header("Scatter (layered biggest first)")]
+        [Tooltip("Placed in list order; later layers keep clear of earlier ones.")]
+        public List<AbyssLayer> layers = new List<AbyssLayer>();
+
+        [Header("Grass (on up-facing ground of the finest chunks)")]
+        public bool grassEnabled = true;
+        [Tooltip("Blades per square metre at full density.")]
+        public float grassPerSquareMetre = 9f;
+        public int grassMaxPerChunk = 30000;
+        public Vector2 grassHeight = new Vector2(0.3f, 0.75f);
+        public Vector2 grassWidth = new Vector2(0.09f, 0.16f);
+        [Tooltip("Sky exposure below which grass thins out (moss and bare rock in the dark).")]
+        public float grassMinExposure = 0.35f;
+        public Material grassMaterial;
+
+        [Header("Waterfalls and mist")]
+        public bool waterfalls = true;
+        public bool pitMist = true;
+        [Tooltip("Mist layers between the floor and this depth below the rim.")]
+        public float mistTopDepth = 160f;
+        public int mistLayers = 7;
+        public Material waterfallMaterial;
+        public Material mistMaterial;
+
         [Header("Palette rows")]
         public int paletteRows = 16;
         public int groundRow = 9, forestFloorRow = 1, stoneRow = 8, greyRow = 14, rustRow = 12, snowRow = 2;
@@ -103,6 +130,7 @@ namespace DitherPipeline.World
         public Material waterMaterial;
 
         public float WorldHalfExtent => baseChunkSize * (1 << rootLevel) * 2f;
+        public float PitDepth => rimY - pitFloorY;
 
         public AbyssParams BuildParams()
         {
@@ -142,7 +170,19 @@ namespace DitherPipeline.World
                 riverWidth = riverWidth, riverDepth = riverDepth,
 
                 pillarCell = pillarCell, pillarChance = pillarChance, pillarRadiusMin = pillarRadiusMin, pillarRadiusMax = pillarRadiusMax,
+                pillarDepthMin = pillarTopDepth.x * PitDepth, pillarDepthMax = pillarTopDepth.y * PitDepth,
             };
+        }
+
+        /// <summary>Exposure grid bounds: the whole world, from below the pit floor to above the highest peak.</summary>
+        public void ExposureBounds(out float3 min, out int3 dims)
+        {
+            float half = WorldHalfExtent;
+            int nxz = Mathf.CeilToInt(half * 2f / exposureCell);
+            float yMin = Mathf.Floor((pitFloorY - 120f) / exposureCell) * exposureCell;
+            int ny = Mathf.CeilToInt((maxHeight + 80f - yMin) / exposureCell);
+            min = new float3(-half, yMin, -half);
+            dims = new int3(nxz, ny, nxz);
         }
 
         /// <summary>A hash of everything that shapes the terrain (exposure cache key).</summary>
@@ -154,6 +194,55 @@ namespace DitherPipeline.World
             h ^= (uint)(exposureCell * 100f); h *= 16777619u;
             h ^= (uint)exposureRays; h *= 16777619u;
             return h;
+        }
+
+        /// <summary>Default layers, biggest first (PEAK-style): boulders, trees, roots, rocks, shrubs.</summary>
+        public void ResetLayers()
+        {
+            float deep = rimY - 60f;
+            layers = new List<AbyssLayer>
+            {
+                new AbyssLayer
+                {
+                    name = "Boulders", meshKind = ProceduralMeshKind.Boulder, cellSize = 16f, maxLevel = 3, maxDensity = 0.35f,
+                    densityLow = 0.3f, densityHigh = 0.75f, minNormalY = 0.35f, clearance = 3f,
+                    scaleRange = new Vector2(1.6f, 4.2f), alignToNormal = 0.6f, sink = 0.35f,
+                    renderDistance = 700f, collider = ColliderShape.Sphere, colliderRadius = 1.1f, colliderDistance = 60f,
+                },
+                new AbyssLayer
+                {
+                    name = "Pines", meshKind = ProceduralMeshKind.Pine, cellSize = 8f, maxLevel = 3, maxDensity = 0.55f,
+                    densityLow = 0.25f, densityHigh = 0.6f, forestWeight = 0.85f, minNormalY = 0.8f, minExposure = 0.45f,
+                    minY = deep, clearance = 1.6f, scaleRange = new Vector2(0.8f, 1.35f), maxTilt = 4f, sink = 0.3f,
+                    renderDistance = 750f, collider = ColliderShape.Capsule, colliderRadius = 0.35f, colliderHeight = 6f, colliderDistance = 45f,
+                },
+                new AbyssLayer
+                {
+                    name = "Dead Trees", meshKind = ProceduralMeshKind.DeadTree, cellSize = 16f, maxLevel = 2, maxDensity = 0.45f,
+                    densityLow = 0.2f, densityHigh = 0.7f, minNormalY = 0.75f, maxExposure = 0.7f,
+                    maxY = deep, clearance = 2f, scaleRange = new Vector2(0.9f, 1.6f), maxTilt = 10f, sink = 0.3f,
+                    renderDistance = 300f, collider = ColliderShape.Capsule, colliderRadius = 0.3f, colliderHeight = 5f, colliderDistance = 45f,
+                },
+                new AbyssLayer
+                {
+                    name = "Hanging Roots", meshKind = ProceduralMeshKind.HangingRoots, cellSize = 4f, maxLevel = 1, maxDensity = 0.3f,
+                    densityLow = 0.45f, densityHigh = 0.8f, minNormalY = -0.25f, maxNormalY = 0.3f, maxExposure = 0.85f,
+                    maxY = rimY + 4f, avoidPath = false, hang = true, clearance = 0.5f,
+                    scaleRange = new Vector2(0.8f, 1.8f), castShadows = false, renderDistance = 140f,
+                },
+                new AbyssLayer
+                {
+                    name = "Rocks", meshKind = ProceduralMeshKind.Rock, cellSize = 4f, maxLevel = 1, maxDensity = 0.3f,
+                    densityLow = 0.3f, densityHigh = 0.8f, minNormalY = 0.5f, clearance = 0.6f,
+                    scaleRange = new Vector2(0.6f, 1.6f), alignToNormal = 0.7f, sink = 0.15f, castShadows = false, renderDistance = 120f,
+                },
+                new AbyssLayer
+                {
+                    name = "Shrubs", meshKind = ProceduralMeshKind.DeadBush, cellSize = 2f, maxLevel = 0, maxDensity = 0.35f,
+                    densityLow = 0.35f, densityHigh = 0.75f, forestWeight = -0.3f, minNormalY = 0.7f, clearance = 0.4f,
+                    scaleRange = new Vector2(1f, 2.2f), maxTilt = 8f, sink = 0.05f, castShadows = false, renderDistance = 60f,
+                },
+            };
         }
     }
 }

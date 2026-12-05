@@ -8,7 +8,7 @@ namespace DitherPipeline.World
     public enum ColliderShape { None, Capsule, Box, Sphere }
 
     /// <summary>Meshes the world can generate on its own (no art assets needed). Custom = use customMeshes.</summary>
-    public enum ProceduralMeshKind { DeadTree, Pine, Rock, Boulder, Gravestone, Stump, DeadBush, Custom }
+    public enum ProceduralMeshKind { DeadTree, Pine, Rock, Boulder, Gravestone, Stump, DeadBush, Custom, HangingRoots }
 
     public enum StructureType { Arena = 0, Graveyard = 1, ChapelRuin = 2, StoneCircle = 3 }
 

@@ -88,9 +88,110 @@ namespace DitherPipeline.Editor
             settings.terrainMaterial = terrain;
             if (settings.waterMaterial == null)
                 settings.waterMaterial = AssetDatabase.LoadAssetAtPath<Material>(MatFolder + "/World_Water_Dither.mat");
+
+            // Scatter layers reuse the forest world's materials (stone, dead wood, pine needles).
+            if (settings.layers == null || settings.layers.Count == 0) settings.ResetLayers();
+            Material Load(string n) => AssetDatabase.LoadAssetAtPath<Material>(MatFolder + "/" + n + ".mat");
+            var stone = Load("Env_Stone_Dither") ?? terrain;
+            var wood = Load("Env_DeadWood_Dither") ?? stone;
+            var needles = Load("World_PineNeedles_Dither") ?? wood;
+            foreach (var m in new[] { stone, wood, needles }) if (m != null && !m.enableInstancing) { m.enableInstancing = true; EditorUtility.SetDirty(m); }
+            foreach (var L in settings.layers)
+            {
+                if (L.meshKind == ProceduralMeshKind.Custom && L.materials != null && L.materials.Length > 0) continue;
+                L.materials = L.meshKind switch
+                {
+                    ProceduralMeshKind.Pine => new[] { wood, needles },
+                    ProceduralMeshKind.DeadTree or ProceduralMeshKind.DeadBush or ProceduralMeshKind.Stump or ProceduralMeshKind.HangingRoots => new[] { wood },
+                    _ => new[] { stone },
+                };
+            }
+            if (settings.grassMaterial == null) settings.grassMaterial = Load("World_Grass_Dither");
+
+            // Waterfall and mist: RampLit with dithered alpha from a generated, tileable texture.
+            var mistTex = EnsureTexture(Folder + "/Abyss_Mist.png", 256, 256, MistAlpha);
+            var fallTex = EnsureTexture(Folder + "/Abyss_Waterfall.png", 64, 256, WaterfallAlpha);
+            settings.mistMaterial = AlphaMaterial("Abyss_Mist_Dither", shader, ramp, noise, grunge, mistTex, 14, 0.75f, 0.5f);
+            settings.waterfallMaterial = AlphaMaterial("Abyss_Waterfall_Dither", shader, ramp, noise, grunge, fallTex, 2, 0.6f, 0.45f);
             EditorUtility.SetDirty(settings);
             AssetDatabase.SaveAssets();
             return settings;
+        }
+
+        static Material AlphaMaterial(string name, Shader shader, Texture2D ramp, Texture2D noise, Texture2D grunge, Texture2D tex, int row, float ambient, float cutoff)
+        {
+            var m = DitherTestSceneBuilder.GetMaterial(name, shader, ramp, noise, grunge);
+            m.SetFloat("_IdSource", 0);
+            m.SetFloat("_RampRow", row);
+            m.SetTexture("_BaseMap", tex);
+            m.SetFloat("_AlphaClip", 1f);
+            m.SetFloat("_DitherAlpha", 1f);
+            m.SetFloat("_Cutoff", cutoff);
+            m.SetFloat("_Ambient", ambient);
+            m.SetFloat("_Exposure", 1f);
+            m.SetFloat("_GrungeStrength", 0f);
+            m.SetFloat("_SpecStrength", 0f);
+            m.SetFloat("_RimStrength", 0f);
+            m.SetFloat("_CavitySource", 0);
+            m.SetFloat("_FogAmount", 1f);
+            m.SetFloat("_Cull", 0f);
+            m.EnableKeyword("_ALPHACLIP_ON");
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        // ------------------------------------------------------------------ generated textures
+        static Texture2D EnsureTexture(string path, int w, int h, Func<float, float, float> alpha)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            var px = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    px[y * w + x] = new Color32(255, 255, 255, (byte)Mathf.Clamp(Mathf.RoundToInt(alpha(x / (float)w, y / (float)h) * 255f), 0, 255));
+            tex.SetPixels32(px);
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(tex);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            if (AssetImporter.GetAtPath(path) is TextureImporter imp)
+            {
+                imp.alphaIsTransparency = true;
+                imp.wrapMode = TextureWrapMode.Repeat;
+                imp.filterMode = FilterMode.Bilinear;
+                imp.mipmapEnabled = false;
+                imp.textureCompression = TextureImporterCompression.Uncompressed;
+                imp.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        /// <summary>Tileable value noise on a period-sized lattice.</summary>
+        static float Tile(float u, float v, int period, int seed)
+        {
+            float x = u * period, y = v * period;
+            int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+            float fx = x - x0, fy = y - y0;
+            fx = fx * fx * (3f - 2f * fx); fy = fy * fy * (3f - 2f * fy);
+            float H(int i, int j)
+            {
+                i = ((i % period) + period) % period; j = ((j % period) + period) % period;
+                uint h = WorldHash.Hash(i, j, (uint)seed, 0x77u);
+                return WorldHash.ToFloat01(h);
+            }
+            return Mathf.Lerp(Mathf.Lerp(H(x0, y0), H(x0 + 1, y0), fx), Mathf.Lerp(H(x0, y0 + 1), H(x0 + 1, y0 + 1), fx), fy);
+        }
+
+        static float MistAlpha(float u, float v)
+        {
+            float n = Tile(u, v, 4, 1) * 0.5f + Tile(u, v, 8, 2) * 0.3f + Tile(u, v, 16, 3) * 0.2f;
+            return Mathf.SmoothStep(0.25f, 0.85f, n);
+        }
+
+        static float WaterfallAlpha(float u, float v)
+        {
+            // Vertical streaks: noise stretched along v, brighter in the middle of the sheet.
+            float streak = Tile(u, v * 0.125f, 16, 4) * 0.6f + Tile(u, v * 0.25f, 32, 5) * 0.4f;
+            float centre = 1f - Mathf.Abs(u - 0.5f) * 0.6f;
+            return Mathf.Clamp01(Mathf.SmoothStep(0.2f, 0.75f, streak) * centre + 0.1f);
         }
 
         // ------------------------------------------------------------------ scene
@@ -112,6 +213,7 @@ namespace DitherPipeline.Editor
             var world = new GameObject("Abyss");
             var streamer = world.AddComponent<AbyssStreamer>();
             streamer.settings = settings;
+            world.AddComponent<AbyssNavMesh>();
             streamer.GetSpawn(out var spawnPos, out var spawnRot);
 
             GameObject player;
@@ -190,15 +292,12 @@ namespace DitherPipeline.Editor
             {
                 var settings = EnsureAssets();
                 var p = settings.BuildParams();
+                float yLo = settings.pitFloorY - 60f, yHi = settings.maxHeight + 60f;
 
-                var swBake = System.Diagnostics.Stopwatch.StartNew();
                 var cachePath = AbyssExposure.CachePath(settings);
                 if (File.Exists(cachePath)) File.Delete(cachePath);
                 var exposure = AbyssExposure.BakeOrLoad(settings);
                 Debug.Log($"[Abyss] Exposure bake {exposure.bakeMs:0} ms ({exposure.dims}), cached at {cachePath}");
-                int surfaceCells = 0;
-                for (int i = 0; i < exposure.exposure.Length; i++) { byte b = exposure.exposure[i]; if (b != 0 && b != 255) surfaceCells++; }
-                Debug.Log($"[Abyss] Exposure cells with partial sky: {surfaceCells}");
 
                 void Save(string name, Texture2D tex)
                 {
@@ -207,26 +306,38 @@ namespace DitherPipeline.Editor
                 }
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 Save("abyss_top", AbyssMapRenderer.Render(settings, AbyssMapMode.TopDown, 1024, 1024, 2048f));
-                Save("abyss_top_pit", AbyssMapRenderer.Render(settings, AbyssMapMode.TopDown, 768, 768, 480f));
-                Debug.Log($"[Abyss] Top maps: {sw.ElapsedMilliseconds} ms");
-                sw.Restart();
-                Save("abyss_section_0", AbyssMapRenderer.Render(settings, AbyssMapMode.CrossSection, 1600, 400, 2000f, 0f, -360f, 640f, exposure));
-                Save("abyss_section_90", AbyssMapRenderer.Render(settings, AbyssMapMode.CrossSection, 1600, 400, 2000f, 90f, -360f, 640f, exposure));
-                Save("abyss_section_pit", AbyssMapRenderer.Render(settings, AbyssMapMode.CrossSection, 1200, 600, 450f, settings.spiralStartAngle + 30f, -340f, 60f, exposure));
-                Debug.Log($"[Abyss] Sections: {sw.ElapsedMilliseconds} ms");
+                Save("abyss_top_pit", AbyssMapRenderer.Render(settings, AbyssMapMode.TopDown, 768, 768, settings.pitRadius * 1.35f));
+                Save("abyss_section_0", AbyssMapRenderer.Render(settings, AbyssMapMode.CrossSection, 1600, 500, 2000f, 0f, yLo, yHi, exposure));
+                Save("abyss_section_pit", AbyssMapRenderer.Render(settings, AbyssMapMode.CrossSection, 1200, 800, settings.pitRadius * 1.25f, settings.spiralStartAngle + 30f, yLo, settings.rimY + 60f, exposure));
+                Debug.Log($"[Abyss] Maps: {sw.ElapsedMilliseconds} ms");
                 exposure.Dispose();
 
-                var scene = CreateScene(settings);
+                // Phase 7: is the way down really walkable?
+                sw.Restart();
+                var route = AbyssRoute.Validate(p);
+                Debug.Log($"[Abyss] Spiral route {route} ({sw.ElapsedMilliseconds} ms)");
+                foreach (var prob in route.problems) Debug.Log($"[Abyss]   route problem near {prob}");
+
+                var outlets = AbyssFeatures.FindOutlets(p);
+                Debug.Log($"[Abyss] River outlets (waterfalls): {outlets.Count} " + string.Join(", ", outlets.Select(o => $"{o.angle * Mathf.Rad2Deg:0}° {o.width:0}m")));
+
+                CreateScene(settings);
                 settings = AssetDatabase.LoadAssetAtPath<AbyssSettings>(SettingsPath);
                 var streamer = UnityEngine.Object.FindFirstObjectByType<AbyssStreamer>();
                 streamer.GetSpawn(out var spawn, out var rot);
                 Debug.Log($"[Abyss] Spawn {spawn} facing {rot.eulerAngles.y:0}");
 
-                sw.Restart();
-                var root = streamer.BuildEditorPreview(spawn);
-                var filters = root.GetComponentsInChildren<MeshFilter>();
-                long tris = filters.Where(f => f.sharedMesh != null).Sum(f => (long)f.sharedMesh.triangles.Length / 3);
-                Debug.Log($"[Abyss] Preview at spawn: {sw.ElapsedMilliseconds} ms, {root.transform.childCount} chunk objects, {tris} triangles");
+                GameObject Preview(Vector3 at, string label)
+                {
+                    sw.Restart();
+                    var root = streamer.BuildEditorPreview(at);
+                    var filters = root.GetComponentsInChildren<MeshFilter>();
+                    long tris = filters.Where(f => f.sharedMesh != null && f.name.StartsWith("Chunk")).Sum(f => (long)f.sharedMesh.triangles.Length / 3);
+                    var byLayer = root.GetComponentsInChildren<MeshRenderer>().Where(r => r.transform.parent != null && r.transform.parent.name == "Scatter")
+                        .GroupBy(r => r.name).Select(g => $"{g.Key} {g.Count()}");
+                    Debug.Log($"[Abyss] Preview {label}: {sw.ElapsedMilliseconds} ms, {tris} terrain triangles, scatter: {string.Join(", ", byLayer)}");
+                    return root;
+                }
 
                 var cam = Camera.main;
                 var fog = cam.GetComponent<DitherFog>();
@@ -238,37 +349,50 @@ namespace DitherPipeline.Editor
                     foreach (var a in UnityEngine.Object.FindObjectsByType<SkyAnchor>(FindObjectsSortMode.None)) a.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
                     DitherPreviewRenderer.Render(Path.Combine(outDir, name + ".png"), 360, 3);
                 }
+
+                Preview(spawn, "at spawn");
                 Vector3 fwd = rot * Vector3.forward;
                 Shot("view_spawn", spawn + Vector3.up * 2.2f - fwd * 4.5f, spawn + Vector3.up * 1.5f + fwd * 10f);
-                Shot("view_rim_into_pit", spawn + Vector3.up * 3f, new Vector3(0f, -120f, 0f));
+                Shot("view_rim_into_pit", spawn + Vector3.up * 3f, new Vector3(0f, settings.pitFloorY * 0.5f, 0f));
                 Shot("view_across_pit", spawn + Vector3.up * 3f, new Vector3(-spawn.x, 0f, -spawn.z));
-                Shot("view_high", spawn + Vector3.up * 220f - new Vector3(spawn.x, 0, spawn.z).normalized * 300f, new Vector3(0, -150f, 0));
+                Shot("view_high", spawn + Vector3.up * 320f - new Vector3(spawn.x, 0, spawn.z).normalized * 350f, new Vector3(0, settings.pitFloorY * 0.5f, 0));
+
+                if (outlets.Count > 0)
+                {
+                    // Look at the first waterfall from the rim a little way round the pit.
+                    float a = outlets[0].angle;
+                    float2 d = new float2(Mathf.Cos(a), Mathf.Sin(a));
+                    var col = AbyssField.Column(p, d * p.pitRadius);
+                    float a2 = a + 140f / col.pitR0;
+                    float2 d2 = new float2(Mathf.Cos(a2), Mathf.Sin(a2));
+                    var col2 = AbyssField.Column(p, d2 * p.pitRadius);
+                    float2 xz = d2 * (col2.pitR0 + 8f);
+                    var eye = new Vector3(xz.x, AbyssField.SurfaceY(p, xz) + 4f, xz.y);
+                    var lip = new Vector3(d.x * col.pitR0, settings.rimY - 120f, d.y * col.pitR0);
+                    Preview(eye, "at a waterfall");
+                    Shot("view_waterfall", eye, lip);
+                }
 
                 // Down on the spiral path, half a turn in.
-                float a = p.spiralStartAngle + Mathf.PI;
-                float2 dir = new float2(Mathf.Cos(a), Mathf.Sin(a));
-                var col = AbyssField.Column(p, dir * p.pitRadius);
-                float pathTop = AbyssField.SpiralTopY(p, 0.5f);
-                float pathR = AbyssField.PitRadius(p, col, pathTop) - p.spiralWidth * 0.5f;
-                float pathY = AbyssField.SurfaceY(p, dir * pathR, pathTop + 3f);
-                Debug.Log($"[Abyss] Spiral half-turn: expected top {pathTop:0.0}, surface found {pathY:0.0} at r {pathR:0.0}");
-                var pathPos = new Vector3(dir.x * pathR, pathY, dir.y * pathR);
-                sw.Restart();
-                root = streamer.BuildEditorPreview(pathPos);
-                Debug.Log($"[Abyss] Preview on the path: {sw.ElapsedMilliseconds} ms, {root.transform.childCount} chunk objects");
-                var tangent = new Vector3(-dir.y, 0f, dir.x);
+                var pathGuess = AbyssRoute.PointAt(p, 0.5f, out float pathTop);
+                float pathY = AbyssField.SurfaceY(p, new float2(pathGuess.x, pathGuess.z), pathTop + 3f);
+                var pathPos = new Vector3(pathGuess.x, pathY, pathGuess.z);
+                Preview(pathPos, "on the path");
+                var radial = new Vector3(pathPos.x, 0f, pathPos.z).normalized;
+                var tangent = new Vector3(-radial.z, 0f, radial.x);
                 Shot("view_path", pathPos + Vector3.up * 2.2f - tangent * 5f, pathPos + Vector3.up * 1.2f + tangent * 12f);
-                Shot("view_path_out", pathPos + Vector3.up * 2.2f, new Vector3(0f, pathY - 60f, 0f));
+                Shot("view_path_out", pathPos + Vector3.up * 2.2f, new Vector3(0f, pathY - 80f, 0f));
 
-                // The pit floor.
-                float2 floorXZ = new float2(-dir.x, -dir.y) * 60f;
-                float floorY = AbyssField.SurfaceY(p, floorXZ, p.rimY - 30f);
+                // The pit floor, looking up.
+                float sa = settings.spiralStartAngle * Mathf.Deg2Rad;
+                float2 floorXZ = -new float2(Mathf.Cos(sa), Mathf.Sin(sa)) * 90f;
+                float floorY = AbyssField.SurfaceY(p, floorXZ, settings.rimY - 40f);
                 var floorPos = new Vector3(floorXZ.x, floorY, floorXZ.y);
-                root = streamer.BuildEditorPreview(floorPos);
-                Debug.Log($"[Abyss] Pit floor at {floorPos}");
-                Shot("view_floor_up", floorPos + Vector3.up * 2f, floorPos + new Vector3(dir.x * 200f, 160f, dir.y * 200f));
+                Preview(floorPos, "on the floor");
+                Shot("view_floor_up", floorPos + Vector3.up * 2f, floorPos + new Vector3(-floorXZ.x * 2f, 260f, -floorXZ.y * 2f));
 
                 AbyssStreamer.ClearEditorPreview();
+                if (!route.Ok) Debug.LogWarning("[Abyss] The spiral route has problems (see above).");
                 Debug.Log("[Abyss] Batch check done: " + outDir);
             }
             catch (Exception e)

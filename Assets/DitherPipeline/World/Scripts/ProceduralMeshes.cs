@@ -85,6 +85,24 @@ namespace DitherPipeline.World
                     }
                     return b.ToMesh(name, false);
                 }
+                case ProceduralMeshKind.HangingRoots:
+                {
+                    // Strands hanging from the origin (the attach point on a cliff), wandering as they fall.
+                    for (int k = 0, n = 3 + rng.Next(4); k < n; k++)
+                    {
+                        var p = new Vector3(R(rng, -0.6f, 0.6f), 0f, R(rng, -0.3f, 0.3f));
+                        float r = R(rng, 0.03f, 0.07f);
+                        int segs = 4 + rng.Next(5);
+                        for (int s = 0; s < segs; s++)
+                        {
+                            var q = p + new Vector3(R(rng, -0.25f, 0.25f), -R(rng, 0.6f, 1.2f), R(rng, -0.25f, 0.25f));
+                            float r1 = r * (1f - (s + 1f) / (segs + 1f) * 0.8f);
+                            Tube(b, 0, p, q, r, r1, 4);
+                            p = q; r = r1;
+                        }
+                    }
+                    return b.ToMesh(name, false);
+                }
                 default: Rock(b, rng, 0.5f, 0.3f); return b.ToMesh(name, true);
             }
         }

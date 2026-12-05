@@ -54,7 +54,7 @@ namespace DitherPipeline.Editor
             var chunks = w.Chunks.ToList();
             int meshed = chunks.Count(c => c.mesh != null), cols = chunks.Count(c => c.HasCollider);
             var levels = string.Join(" ", Enumerable.Range(0, w.settings.rootLevel + 1).Select(l => $"L{l}:{chunks.Count(c => c.key.level == l && c.mesh != null)}"));
-            return $"chunks {chunks.Count}, meshed {meshed}, colliders {cols}, pending {w.PendingCount}, [{levels}]";
+            return $"chunks {chunks.Count}, meshed {meshed}, colliders {cols}, pending {w.PendingCount}, [{levels}], scatter {w.ScatterInstanceCount}, scatter colliders {w.Colliders?.Active.Count() ?? 0}, grass blades {w.GrassBladeCount}";
         }
 
         static bool GroundUnder(Vector3 pos, out RaycastHit hit)
@@ -104,6 +104,16 @@ namespace DitherPipeline.Editor
                     if (!GroundUnder(player.position, out var hit)) Fail("no terrain collider under the player at spawn");
                     else Log($"Ground under spawn at {hit.point.y:0.00}, player {player.position.y:0.00} (start {_y0:0.00})");
                     if (player.position.y < _y0 - 2f) Fail("player sank / fell at spawn");
+                    if (world.ScatterInstanceCount == 0) Fail("no scatter instances");
+                    if (world.GrassBladeCount == 0) Fail("no grass blades near the spawn");
+                    Log($"Waterfalls {world.Features?.waterfalls.Count ?? 0}, mist layers {world.Features?.MistLayerCount ?? 0}");
+                    if ((world.Features?.MistLayerCount ?? 0) == 0) Fail("no pit mist");
+                    {
+                        var nav = world.GetComponent<AbyssNavMesh>();
+                        bool onNav = UnityEngine.AI.NavMesh.SamplePosition(player.position, out var navHit, 3f, UnityEngine.AI.NavMesh.AllAreas);
+                        Log($"NavMesh builds {nav?.Builds ?? 0}, player on NavMesh: {onNav}");
+                        if (!onNav) Fail("no NavMesh under the player at spawn");
+                    }
                     DitherPreviewRenderer.Render(Path.Combine(outDir, "play_spawn.png"), 360, 3);
                     _worstFrame = 0f;
 
@@ -129,12 +139,13 @@ namespace DitherPipeline.Editor
                     Log($"On the path: {Stats(world)}; worst frame {_worstFrame * 1000f:0} ms; player {player.position}");
                     if (!GroundUnder(player.position, out var hit2)) Fail("no collider under the player on the path");
                     if (player.position.y < _stopPos.y - 2f) Fail("player fell off / through the path");
+                    if (!UnityEngine.AI.NavMesh.SamplePosition(player.position, out _, 3f, UnityEngine.AI.NavMesh.AllAreas)) Log("Note: NavMesh not yet rebuilt on the path");
                     DitherPreviewRenderer.Render(Path.Combine(outDir, "play_path.png"), 360, 3);
                     _worstFrame = 0f;
                     {
                         float a = p.spiralStartAngle;
-                        float2 xz = -new float2(Mathf.Cos(a), Mathf.Sin(a)) * 70f;
-                        float y = AbyssField.SurfaceY(p, xz, p.rimY - 30f);
+                        float2 xz = -new float2(Mathf.Cos(a), Mathf.Sin(a)) * 90f;
+                        float y = AbyssField.SurfaceY(p, xz, p.rimY - 40f);
                         _stopPos = new Vector3(xz.x, y + 0.1f, xz.y);
                         world.TeleportPlayer(_stopPos, Quaternion.LookRotation(new Vector3(-xz.x, 0f, -xz.y)));
                         Log($"Teleported to the pit floor at {_stopPos}");

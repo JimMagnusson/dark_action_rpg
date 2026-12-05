@@ -29,7 +29,7 @@ namespace DitherPipeline.World
         public float canyonFreq, canyonWidth, canyonSlope, riverWidth, riverDepth;
 
         // Stone pillars inside the pit.
-        public float pillarCell, pillarChance, pillarRadiusMin, pillarRadiusMax;
+        public float pillarCell, pillarChance, pillarRadiusMin, pillarRadiusMax, pillarDepthMin, pillarDepthMax;
     }
 
     /// <summary>Everything about one (x, z) column that does not depend on height. Computed once per column.</summary>
@@ -171,7 +171,7 @@ namespace DitherPipeline.World
                             bestS = d - rad;
                             c.pillarDist = d;
                             c.pillarRadius = rad;
-                            c.pillarTop = p.rimY - lerp(25f, 190f, WorldHash.NextFloat(ref st));
+                            c.pillarTop = p.rimY - lerp(p.pillarDepthMin, p.pillarDepthMax, WorldHash.NextFloat(ref st));
                         }
                     }
             }
@@ -192,9 +192,14 @@ namespace DitherPipeline.World
         }
 
         /// <summary>Signed vertical distance info for the spiral path: shelf density (positive inside the shelf).</summary>
-        public static float SpiralShelf(in AbyssParams p, in AbyssColumn c, float y, float pitR, out float headroom)
+        public static float SpiralShelf(in AbyssParams p, in AbyssColumn c, float y, float pitR, out float headroom) => SpiralShelf(p, c, y, pitR, out headroom, out _);
+
+        /// <summary>Shelf density (positive inside the shelf), a 0..1 mask for "just above the path", and the carve:
+        /// positive inside the guaranteed-headroom box above the shelf (forced to air).</summary>
+        public static float SpiralShelf(in AbyssParams p, in AbyssColumn c, float y, float pitR, out float headroom, out float carve)
         {
             headroom = 0f;
+            carve = -1e6f;
             float a = atan2(c.dir.y, c.dir.x) - p.spiralStartAngle;
             a -= TwoPi * floor(a / TwoPi);
             float s = (p.rimY - y) / p.spiralPitch - a / TwoPi;
@@ -204,7 +209,9 @@ namespace DitherPipeline.World
             if (k < 0f || topY < c.floorY - 4f) return -1e6f;
             float inShelf = c.r - (pitR - p.spiralWidth);
             // Keep the wall noise from bulging over the path.
-            headroom = saturate((inShelf + 6f) / 6f) * (1f - smoothstep(-7f, -5f, -e)) * (1f - smoothstep(p.spiralThickness, p.spiralThickness + 3f, e));
+            headroom = saturate((inShelf + 6f) / 6f) * (1f - smoothstep(6f, 9f, -e)) * (1f - smoothstep(p.spiralThickness, p.spiralThickness + 3f, e));
+            // Guaranteed headroom: a 3.2 m tall box of air over the whole width of the shelf.
+            carve = min(min(inShelf + 0.5f, -e), 3.2f + e);
             float vertical = p.spiralThickness * 0.5f - abs(e - p.spiralThickness * 0.5f);
             return min(inShelf, vertical);
         }
@@ -233,8 +240,8 @@ namespace DitherPipeline.World
             }
 
             // Spiral shelf (added after the noise so the path stays clean).
-            float headroom;
-            float shelf = SpiralShelf(p, c, y, pitR, out headroom);
+            float headroom, carve;
+            float shelf = SpiralShelf(p, c, y, pitR, out headroom, out carve);
 
             // 3D rock noise on steep faces only: overhangs, alcoves and horizontal strata.
             if (y > p.rimY + 12f) wallMask = 0f;
@@ -247,7 +254,11 @@ namespace DitherPipeline.World
                 d += p.wallNoiseAmp * n * mask;
             }
 
-            if (shelf > -1e5f) d = max(d, shelf);
+            if (shelf > -1e5f)
+            {
+                d = min(d, -carve);   // carve the headroom (only bites where carve > 0)
+                d = max(d, shelf);
+            }
             return d;
         }
 
@@ -259,7 +270,7 @@ namespace DitherPipeline.World
         }
 
         /// <summary>Highest solid surface at (x, z) below startY (marching down, then bisecting).</summary>
-        public static float SurfaceY(in AbyssParams p, float2 xz, float startY = 520f, float minY = -520f)
+        public static float SurfaceY(in AbyssParams p, float2 xz, float startY = 520f, float minY = -1000f)
         {
             var c = Column(p, xz);
             float prevY = startY;

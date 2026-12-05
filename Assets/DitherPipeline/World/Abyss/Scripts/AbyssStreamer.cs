@@ -34,6 +34,11 @@ namespace DitherPipeline.World
         public MeshCollider meshCollider;
         public JobHandle bakeHandle;
         public bool baking;
+        /// <summary>Scatter instances, wrapped for the shared ScatterRenderer / collider pool.</summary>
+        public WorldChunk scatter;
+        public GraphicsBuffer grass;
+        public int grassCount;
+        public int InstanceCount => scatter?.instances?.Count ?? 0;
         public bool HasCollider => meshCollider != null && meshCollider.enabled && meshCollider.sharedMesh != null;
     }
 
@@ -69,10 +74,14 @@ namespace DitherPipeline.World
             public NativeList<float3> vertices, normals, waterVertices;
             public NativeList<Color32> colors;
             public NativeList<int> indices, waterIndices;
+            public NativeList<ScatterInstance> instances;
+            public NativeList<AbyssBlade> blades;
             public JobHandle handle;
 
             public void Dispose()
             {
+                if (instances.IsCreated) instances.Dispose();
+                if (blades.IsCreated) blades.Dispose();
                 if (columns.IsCreated) columns.Dispose();
                 if (occupied.IsCreated) occupied.Dispose();
                 if (density.IsCreated) density.Dispose();
@@ -94,8 +103,25 @@ namespace DitherPipeline.World
         AbyssParams _p;
         AbyssExposure _exposure;
         Transform _root;
-        bool _initialized, _preview, _dirty, _changed, _retireDirty;
+        bool _initialized, _preview, _dirty, _changed, _retireDirty, _scatterDirty;
         Vector3 _lastCentre = new Vector3(1e9f, 0, 0);
+        Vector3 _lastScatterCentre;
+        float _colliderTimer;
+
+        // Scatter: the shared instanced renderer and collider pool, fed with an in-memory WorldGenSettings.
+        WorldGenSettings _gen;
+        ScatterRenderer _renderer;
+        ScatterColliderPool _colliders;
+        NativeArray<AbyssLayerParams> _layerParams;
+        AbyssFeatures _features;
+        MaterialPropertyBlock _grassProps;
+        static readonly int BladesId = Shader.PropertyToID("_Blades");
+        readonly List<WorldChunk> _scatterChunks = new List<WorldChunk>();
+
+        public ScatterColliderPool Colliders => _colliders;
+        public AbyssFeatures Features => _features;
+        public int ScatterInstanceCount { get { int n = 0; foreach (var c in _chunks.Values) n += c.InstanceCount; return n; } }
+        public int GrassBladeCount { get { int n = 0; foreach (var c in _chunks.Values) n += c.grass != null ? c.grassCount : 0; return n; } }
 
         // ------------------------------------------------------------------ lifecycle
         void Start()
@@ -126,6 +152,22 @@ namespace DitherPipeline.World
             if (preview) rootGo.hideFlags = HideFlags.DontSave;
             SceneManager.MoveGameObjectToScene(rootGo, gameObject.scene);
             _root = rootGo.transform;
+
+            _gen = ScriptableObject.CreateInstance<WorldGenSettings>();
+            _gen.hideFlags = HideFlags.HideAndDontSave;
+            _gen.seed = settings.seed;
+            _gen.layers = new List<ScatterLayer>();
+            if (_layerParams.IsCreated) _layerParams.Dispose();
+            _layerParams = new NativeArray<AbyssLayerParams>(settings.layers.Count, Allocator.Persistent);
+            for (int i = 0; i < settings.layers.Count; i++)
+            {
+                _gen.layers.Add(settings.layers[i].ToScatterLayer());
+                _layerParams[i] = settings.layers[i].ToParams(i, (uint)settings.seed);
+            }
+            _renderer = new ScatterRenderer(_gen);
+            if (!preview) _colliders = new ScatterColliderPool(_gen, _root);
+            _features = AbyssFeatures.Build(settings, _p, _root, preview);
+
             _initialized = true;
             _dirty = true;
         }
@@ -141,8 +183,20 @@ namespace DitherPipeline.World
             _chunks.Clear();
             _exposure?.Dispose();
             _exposure = null;
+            DisposeScatterSystems();
             if (_root != null && !_preview) DestroyObj(_root.gameObject);
             _initialized = false;
+        }
+
+        void DisposeScatterSystems()
+        {
+            if (_layerParams.IsCreated) _layerParams.Dispose();
+            _renderer?.Dispose(!Application.isPlaying);
+            _renderer = null;
+            _features?.Dispose();
+            _features = null;
+            if (_gen != null) DestroyObj(_gen);
+            _gen = null;
         }
 
         // ------------------------------------------------------------------ public API
@@ -179,7 +233,48 @@ namespace DitherPipeline.World
             CompleteBuilds(settings.maxAppliesPerFrame);
             CompleteBakes();
             if (_retireDirty) { _retireDirty = false; RetireReplaced(); }
-            if (_changed) { _changed = false; ChunksChanged?.Invoke(); }
+            if (_changed) { _changed = false; _scatterDirty = true; ChunksChanged?.Invoke(); }
+
+            if (_scatterDirty || (centre - _lastScatterCentre).sqrMagnitude > 64f)
+            {
+                _renderer.Rebuild(ScatterChunks(), Vector3.zero, centre);
+                _lastScatterCentre = centre;
+                _scatterDirty = false;
+            }
+            _renderer.Draw();
+            _colliderTimer -= Time.deltaTime;
+            if (_colliderTimer <= 0f && _colliders != null)
+            {
+                _colliderTimer = 0.25f;
+                _colliders.Update(ScatterChunks(), (float3)centre);
+            }
+            DrawGrass(centre);
+            _features?.Update(Time.deltaTime);
+        }
+
+        List<WorldChunk> ScatterChunks()
+        {
+            _scatterChunks.Clear();
+            foreach (var c in _chunks.Values) if (c.scatter != null) _scatterChunks.Add(c.scatter);
+            return _scatterChunks;
+        }
+
+        void DrawGrass(Vector3 centre)
+        {
+            if (settings.grassMaterial == null) return;
+            _grassProps ??= new MaterialPropertyBlock();
+            foreach (var c in _chunks.Values)
+            {
+                if (c.grass == null || c.grassCount == 0) continue;
+                var b = new Bounds((Vector3)(c.min + c.size * 0.5f), Vector3.one * (c.size + 4f));
+                if (b.SqrDistance(centre) > 90f * 90f) continue;
+                _grassProps.SetBuffer(BladesId, c.grass);
+                var rp = new RenderParams(settings.grassMaterial)
+                {
+                    worldBounds = b, matProps = _grassProps, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true,
+                };
+                Graphics.RenderPrimitives(rp, MeshTopology.Triangles, 15, c.grassCount);
+            }
         }
 
         void ComputeDesired(Vector3 centre)
@@ -280,6 +375,7 @@ namespace DitherPipeline.World
             int n = settings.cellsPerChunk;
             int g = n + 5;
             float voxel = chunk.size / n;
+            bool wantGrass = chunk.key.level == 0 && settings.grassEnabled && settings.grassMaterial != null && !_preview;
             var b = new Build
             {
                 chunk = chunk,
@@ -292,6 +388,8 @@ namespace DitherPipeline.World
                 indices = new NativeList<int>(8192, Allocator.Persistent),
                 waterVertices = new NativeList<float3>(64, Allocator.Persistent),
                 waterIndices = new NativeList<int>(96, Allocator.Persistent),
+                instances = new NativeList<ScatterInstance>(64, Allocator.Persistent),
+                blades = new NativeList<AbyssBlade>(wantGrass ? 4096 : 1, Allocator.Persistent),
             };
             var colJob = new AbyssColumnJob { p = _p, min = chunk.min.xz, voxel = voxel, g = g, columns = b.columns };
             var h = colJob.Schedule(g * g, 32);
@@ -316,7 +414,27 @@ namespace DitherPipeline.World
                 vertices = b.vertices, normals = b.normals, colors = b.colors, indices = b.indices,
                 waterVertices = b.waterVertices, waterIndices = b.waterIndices,
             };
-            b.handle = meshJob.Schedule(h);
+            var meshHandle = meshJob.Schedule(h);
+            var scatterJob = new AbyssScatterJob
+            {
+                p = _p, layers = _layerParams, occupied = b.occupied, exposure = _exposure.Grid, level = chunk.key.level,
+                grid = new DensityGrid { density = b.density, n = n, voxel = voxel, min = chunk.min },
+                output = b.instances,
+            };
+            var scatterHandle = scatterJob.Schedule(h);
+            if (wantGrass)
+            {
+                var grassJob = new AbyssGrassJob
+                {
+                    vertices = b.vertices, normals = b.normals, colors = b.colors, chunkMin = chunk.min, seed = (uint)settings.seed,
+                    paletteRows = settings.paletteRows, groundRow = settings.groundRow, forestFloorRow = settings.forestFloorRow,
+                    maxBlades = settings.grassMaxPerChunk, perSquareMetre = settings.grassPerSquareMetre,
+                    minExposure = settings.grassMinExposure, heightRange = settings.grassHeight, widthRange = settings.grassWidth,
+                    noiseOffset = WorldHash.SeedOffset((uint)settings.seed, 77u), blades = b.blades,
+                };
+                meshHandle = grassJob.Schedule(meshHandle);
+            }
+            b.handle = JobHandle.CombineDependencies(meshHandle, scatterHandle);
             chunk.pending = true;
             _builds.Add(b);
             JobHandle.ScheduleBatchedJobs();
@@ -417,6 +535,19 @@ namespace DitherPipeline.World
                 chunk.waterMesh.RecalculateNormals();
                 chunk.waterGo.GetComponent<MeshFilter>().sharedMesh = chunk.waterMesh;
             }
+            if (b.instances.Length > 0)
+            {
+                var list = new List<ScatterInstance>(b.instances.Length);
+                for (int i = 0; i < b.instances.Length; i++) list.Add(b.instances[i]);
+                chunk.scatter = new WorldChunk { size = chunk.size, instances = list, hasScatter = true };
+                if (_preview) SpawnPreviewScatter(chunk);
+            }
+            if (b.blades.IsCreated && b.blades.Length > 0)
+            {
+                chunk.grass = new GraphicsBuffer(GraphicsBuffer.Target.Structured, b.blades.Length, 32);
+                chunk.grass.SetData(b.blades.AsArray());
+                chunk.grassCount = b.blades.Length;
+            }
             if (_preview) foreach (var t in chunk.go.GetComponentsInChildren<Transform>(true)) t.gameObject.hideFlags = HideFlags.DontSave;
         }
 
@@ -459,6 +590,10 @@ namespace DitherPipeline.World
 
         void DestroyChunkObjects(AbyssChunk chunk)
         {
+            chunk.grass?.Release();
+            chunk.grass = null;
+            chunk.grassCount = 0;
+            chunk.scatter = null;
             if (chunk.mesh != null) DestroyObj(chunk.mesh);
             if (chunk.waterMesh != null) DestroyObj(chunk.waterMesh);
             if (chunk.go != null) DestroyObj(chunk.go);
@@ -506,8 +641,38 @@ namespace DitherPipeline.World
             _chunks.Clear();
             _exposure?.Dispose();
             _exposure = null;
+            // The preview objects keep the scatter meshes and feature meshes: only release native data.
+            if (_layerParams.IsCreated) _layerParams.Dispose();
+            _renderer = null;
+            _features = null;
+            if (_gen != null) DestroyObj(_gen);
+            _gen = null;
+            foreach (var t in root.GetComponentsInChildren<Transform>(true)) t.gameObject.hideFlags = HideFlags.DontSave;
             _initialized = false;
             return root;
+        }
+
+        void SpawnPreviewScatter(AbyssChunk chunk)
+        {
+            var parent = new GameObject("Scatter").transform;
+            parent.SetParent(chunk.go != null ? chunk.go.transform : _root, false);
+            parent.position = Vector3.zero;
+            foreach (var inst in chunk.scatter.instances)
+            {
+                var L = _gen.layers[inst.layer];
+                var mesh = _renderer.Meshes[inst.layer][inst.variant];
+                if (mesh == null || L.materials == null || L.materials.Length == 0) continue;
+                var go = new GameObject(L.name);
+                go.transform.SetParent(parent, false);
+                go.transform.SetPositionAndRotation(inst.position, inst.rotation);
+                go.transform.localScale = Vector3.one * inst.scale;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var r = go.AddComponent<MeshRenderer>();
+                var mats = new Material[mesh.subMeshCount];
+                for (int i = 0; i < mats.Length; i++) mats[i] = L.materials[Mathf.Min(i, L.materials.Length - 1)];
+                r.sharedMaterials = mats;
+                r.shadowCastingMode = L.castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            }
         }
 
         public static void ClearEditorPreview()

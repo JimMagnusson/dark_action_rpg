@@ -64,13 +64,10 @@ namespace DitherPipeline.World
         public static AbyssExposure BakeOrLoad(AbyssSettings s, bool useCache = true)
         {
             var e = new AbyssExposure();
-            float half = s.WorldHalfExtent;
             e.cell = s.exposureCell;
-            int nxz = Mathf.CeilToInt(half * 2f / e.cell);
-            int ny = Mathf.CeilToInt(1024f / e.cell);
-            e.dims = new int3(nxz, ny, nxz);
-            e.min = new float3(-half, -512f, -half);
-            int total = nxz * ny * nxz;
+            s.ExposureBounds(out e.min, out e.dims);
+            int nxz = e.dims.x;
+            int total = e.dims.x * e.dims.y * e.dims.z;
             var sw = System.Diagnostics.Stopwatch.StartNew();
 
             string path = CachePath(s);
