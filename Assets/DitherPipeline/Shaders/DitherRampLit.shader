@@ -130,6 +130,7 @@ Shader "DitherPipeline/RampLit"
         TEXTURE2D(_DitherPatternTex);
         float4 _DitherPatternSize;   // xy = size of the global threshold pattern; 0 = use the material's _DitherTex
         float4 _DitherFog;           // x = start distance, y = end distance, z = strength (DitherFog component); unset = off
+        float4 _DitherHeightFog;     // x = top, y = bottom, z = strength, w = near fade distance (DitherFog height fog); unset = off
 
         // Dither threshold in [0,1) at this screen pixel (in the low-res render target's pixel grid).
         // Blue noise by default; a global pattern (halftone dots, lines, Bayer) replaces it when set.
@@ -342,6 +343,13 @@ Shader "DitherPipeline/RampLit"
                     float d = distance(GetCameraPositionWS(), input.positionWS);
                     float f = saturate((d - _DitherFog.x) / (_DitherFog.y - _DitherFog.x)) * _DitherFog.z * _FogAmount;
                     v *= 1.0 - f;
+                }
+                // Height fog: everything below a level sinks into darkness (the Abyss), except right next to the camera.
+                if (_DitherHeightFog.z > 0.0)
+                {
+                    float dh = distance(GetCameraPositionWS(), input.positionWS);
+                    float hf = saturate((_DitherHeightFog.x - input.positionWS.y) / (_DitherHeightFog.x - _DitherHeightFog.y));
+                    v *= 1.0 - hf * _DitherHeightFog.z * _FogAmount * saturate(dh / _DitherHeightFog.w);
                 }
 
                 // ---- 4 + 5. Quantize with blue-noise dither, then ramp lookup

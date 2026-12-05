@@ -1,0 +1,169 @@
+using System.IO;
+using System.Linq;
+using DitherPipeline.World;
+using Unity.Mathematics;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace DitherPipeline.Editor
+{
+    /// <summary>
+    /// Play-mode smoke test of the Abyss (works in batch mode, no -quit):
+    /// Unity.exe -batchmode -projectPath ... -executeMethod DitherPipeline.Editor.AbyssPlayCheck.Run -worldOut C:/dir
+    /// Spawns on the rim, lets the octree stream in, checks the player stands on a collider, then visits
+    /// the spiral path half way down and the pit floor, rendering a view at each stop. Exits 0 / 1.
+    /// </summary>
+    [InitializeOnLoad]
+    public static class AbyssPlayCheck
+    {
+        const string Key = "AbyssPlayCheck.Active", OutKey = "AbyssPlayCheck.Out", DoneKey = "AbyssPlayCheck.Done", FailKey = "AbyssPlayCheck.Failed";
+        static double _start;
+        static int _phase, _frames;
+        static bool _failed;
+        static float _y0, _worstFrame;
+        static Vector3 _stopPos;
+
+        static AbyssPlayCheck()
+        {
+            if (SessionState.GetBool(Key, false)) EditorApplication.update += Tick;
+        }
+
+        [MenuItem("Tools/Dither Pipeline/Abyss/Run Play-Mode Check")]
+        public static void Run()
+        {
+            string outDir = GetArg("-worldOut") ?? Path.GetFullPath(Path.Combine(Application.dataPath, "..", "WorldCheck"));
+            Directory.CreateDirectory(outDir);
+            SessionState.SetString(OutKey, outDir);
+            SessionState.SetBool(Key, true);
+            SessionState.SetBool(DoneKey, false);
+            SessionState.SetBool(FailKey, false);
+            if (!File.Exists(AbyssSetup.ScenePath)) AbyssSetup.CreateScene(AbyssSetup.EnsureAssets());
+            else EditorSceneManager.OpenScene(AbyssSetup.ScenePath);
+            EditorApplication.update -= Tick;
+            EditorApplication.update += Tick;
+            _phase = 0;
+            EditorApplication.EnterPlaymode();
+        }
+
+        static void Log(string s) => Debug.Log("[AbyssPlayCheck] " + s);
+        static void Fail(string s) { Debug.LogError("[AbyssPlayCheck] FAIL: " + s); _failed = true; }
+
+        static string Stats(AbyssStreamer w)
+        {
+            var chunks = w.Chunks.ToList();
+            int meshed = chunks.Count(c => c.mesh != null), cols = chunks.Count(c => c.HasCollider);
+            var levels = string.Join(" ", Enumerable.Range(0, w.settings.rootLevel + 1).Select(l => $"L{l}:{chunks.Count(c => c.key.level == l && c.mesh != null)}"));
+            return $"chunks {chunks.Count}, meshed {meshed}, colliders {cols}, pending {w.PendingCount}, [{levels}]";
+        }
+
+        static bool GroundUnder(Vector3 pos, out RaycastHit hit)
+        {
+            hit = Physics.RaycastAll(pos + Vector3.up * 3f, Vector3.down, 12f)
+                .Where(h => h.collider is MeshCollider && h.collider.name.StartsWith("Chunk"))
+                .OrderBy(h => h.distance).FirstOrDefault();
+            return hit.collider != null;
+        }
+
+        static void Tick()
+        {
+            if (!EditorApplication.isPlaying)
+            {
+                if (SessionState.GetBool(DoneKey, false))
+                {
+                    SessionState.SetBool(Key, false);
+                    EditorApplication.update -= Tick;
+                    SessionState.SetBool(DoneKey, false);
+                    if (Application.isBatchMode) EditorApplication.Exit(SessionState.GetBool(FailKey, false) ? 1 : 0);
+                }
+                return;
+            }
+            var world = Object.FindFirstObjectByType<AbyssStreamer>();
+            if (world == null || !world.Initialized) return;
+            var player = world.player;
+            string outDir = SessionState.GetString(OutKey, ".");
+            double t = EditorApplication.timeSinceStartup;
+            var p = world.Params;
+            _worstFrame = Mathf.Max(_worstFrame, Time.unscaledDeltaTime);
+
+            switch (_phase)
+            {
+                case 0:
+                    _start = t;
+                    _y0 = player.position.y;
+                    Log($"Play started. Player at {player.position}. {Stats(world)}");
+                    _phase = 1;
+                    break;
+
+                case 1: // stream in around the spawn
+                    if (t - _start < 8.0) break;
+                    Log($"After 8 s: {Stats(world)}; worst frame {_worstFrame * 1000f:0} ms; fps ~{1f / Mathf.Max(Time.smoothDeltaTime, 1e-4f):0}");
+                    if (world.Chunks.Count(c => c.mesh != null) < 20) Fail("too few chunks meshed");
+                    if (!world.Chunks.Any(c => c.HasCollider)) Fail("no colliders");
+                    if (world.PendingCount > 0) Log("Note: builds still pending after 8 s");
+                    if (!GroundUnder(player.position, out var hit)) Fail("no terrain collider under the player at spawn");
+                    else Log($"Ground under spawn at {hit.point.y:0.00}, player {player.position.y:0.00} (start {_y0:0.00})");
+                    if (player.position.y < _y0 - 2f) Fail("player sank / fell at spawn");
+                    DitherPreviewRenderer.Render(Path.Combine(outDir, "play_spawn.png"), 360, 3);
+                    _worstFrame = 0f;
+
+                    // Teleport half a turn down the spiral path.
+                    {
+                        float a = p.spiralStartAngle + Mathf.PI;
+                        float2 dir = new float2(Mathf.Cos(a), Mathf.Sin(a));
+                        var col = AbyssField.Column(p, dir * p.pitRadius);
+                        float top = AbyssField.SpiralTopY(p, 0.5f);
+                        float r = AbyssField.PitRadius(p, col, top) - p.spiralWidth * 0.5f;
+                        float y = AbyssField.SurfaceY(p, dir * r, top + 3f);
+                        _stopPos = new Vector3(dir.x * r, y + 0.1f, dir.y * r);
+                        var tangent = new Vector3(-dir.y, 0f, dir.x);
+                        world.TeleportPlayer(_stopPos, Quaternion.LookRotation(tangent));
+                        Log($"Teleported to the spiral path at {_stopPos}");
+                    }
+                    _start = t;
+                    _phase = 2;
+                    break;
+
+                case 2:
+                    if (t - _start < 5.0) break;
+                    Log($"On the path: {Stats(world)}; worst frame {_worstFrame * 1000f:0} ms; player {player.position}");
+                    if (!GroundUnder(player.position, out var hit2)) Fail("no collider under the player on the path");
+                    if (player.position.y < _stopPos.y - 2f) Fail("player fell off / through the path");
+                    DitherPreviewRenderer.Render(Path.Combine(outDir, "play_path.png"), 360, 3);
+                    _worstFrame = 0f;
+                    {
+                        float a = p.spiralStartAngle;
+                        float2 xz = -new float2(Mathf.Cos(a), Mathf.Sin(a)) * 70f;
+                        float y = AbyssField.SurfaceY(p, xz, p.rimY - 30f);
+                        _stopPos = new Vector3(xz.x, y + 0.1f, xz.y);
+                        world.TeleportPlayer(_stopPos, Quaternion.LookRotation(new Vector3(-xz.x, 0f, -xz.y)));
+                        Log($"Teleported to the pit floor at {_stopPos}");
+                    }
+                    _start = t;
+                    _phase = 3;
+                    break;
+
+                case 3:
+                    if (t - _start < 5.0) break;
+                    Log($"On the floor: {Stats(world)}; worst frame {_worstFrame * 1000f:0} ms; player {player.position}");
+                    if (!GroundUnder(player.position, out _)) Fail("no collider under the player on the pit floor");
+                    if (player.position.y < _stopPos.y - 2f) Fail("player fell through the pit floor");
+                    DitherPreviewRenderer.Render(Path.Combine(outDir, "play_floor.png"), 360, 3);
+                    _phase = 100;
+                    SessionState.SetBool(DoneKey, true);
+                    SessionState.SetBool(FailKey, _failed);
+                    Log(_failed ? "Finished with failures." : "All checks passed.");
+                    EditorApplication.ExitPlaymode();
+                    break;
+            }
+        }
+
+        static string GetArg(string name)
+        {
+            var args = System.Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+                if (args[i] == name) return args[i + 1];
+            return null;
+        }
+    }
+}

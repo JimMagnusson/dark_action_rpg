@@ -52,6 +52,7 @@ Shader "DitherPipeline/RampGrass"
         TEXTURE2D(_DitherPatternTex);
         float4 _DitherPatternSize;
         float4 _DitherFog;
+        float4 _DitherHeightFog;     // x = top, y = bottom, z = strength, w = near fade distance (DitherFog height fog); unset = off
 
         struct Blade
         {
@@ -181,6 +182,13 @@ Shader "DitherPipeline/RampGrass"
                     float d = distance(GetCameraPositionWS(), input.positionWS);
                     float f = saturate((d - _DitherFog.x) / (_DitherFog.y - _DitherFog.x)) * _DitherFog.z * _FogAmount;
                     v *= 1.0 - f;
+                }
+                // Height fog: everything below a level sinks into darkness (the Abyss), except right next to the camera.
+                if (_DitherHeightFog.z > 0.0)
+                {
+                    float dh = distance(GetCameraPositionWS(), input.positionWS);
+                    float hf = saturate((_DitherHeightFog.x - input.positionWS.y) / (_DitherHeightFog.x - _DitherHeightFog.y));
+                    v *= 1.0 - hf * _DitherHeightFog.z * _FogAmount * saturate(dh / _DitherHeightFog.w);
                 }
 
                 float n = 0.5 + (DitherNoise(input.positionCS.xy) - 0.5) * _DitherStrength;

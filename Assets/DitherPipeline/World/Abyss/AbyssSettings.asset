@@ -1,0 +1,76 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a5d3a7f3f4a3ac64a96341d94346ea31, type: 3}
+  m_Name: AbyssSettings
+  m_EditorClassIdentifier: Assembly-CSharp::DitherPipeline.World.AbyssSettings
+  seed: 1337
+  pitRadius: 370
+  pitShapeAmp: 0.22
+  rimY: 8
+  pitFloorY: -300
+  floorNoise: 14
+  talus: 18
+  lakeLevelAboveFloor: -3
+  ledgeSpacing: 50
+  ledgeWidth: 15
+  ledgeVariation: 7
+  undercut: 7
+  wallNoiseAmp: 7
+  wallNoiseScale: 0.03
+  wallNoiseStretch: 2.4
+  spiralPitch: 210
+  spiralWidth: 7
+  spiralThickness: 5
+  spiralStartAngle: 200
+  plateauHills: 7
+  beltStart: 640
+  beltEnd: 1080
+  beltHeight: 150
+  terraceSpacing: 26
+  terraceSharpness: 0.9
+  mountainStart: 1020
+  mountainEnd: 1420
+  mountainHeight: 240
+  edgeStart: 1480
+  edgeEnd: 1760
+  edgeHeight: 470
+  maxHeight: 490
+  warpAmp: 140
+  warpScale: 0.0016
+  canyonFrequency: 0.5
+  canyonWidth: 75
+  canyonSlope: 0.07
+  riverWidth: 14
+  riverDepth: 3
+  pillarCell: 110
+  pillarChance: 0.45
+  pillarRadiusMin: 9
+  pillarRadiusMax: 22
+  baseChunkSize: 32
+  cellsPerChunk: 32
+  rootLevel: 5
+  lodFactor: 1.6
+  colliderMaxLevel: 1
+  maxConcurrentJobs: 24
+  maxAppliesPerFrame: 6
+  exposureCell: 16
+  exposureRays: 24
+  exposureMin: 0.35
+  paletteRows: 16
+  groundRow: 9
+  forestFloorRow: 1
+  stoneRow: 8
+  greyRow: 14
+  rustRow: 12
+  snowRow: 2
+  terrainMaterial: {fileID: 2100000, guid: 94ea1dfaec7c4064a9563d28a6863863, type: 2}
+  waterMaterial: {fileID: 2100000, guid: a1fd0a9fc769c7543b58c28feefaba06, type: 2}

@@ -1,0 +1,524 @@
+using System;
+using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+
+namespace DitherPipeline.World
+{
+    public readonly struct AbyssNodeKey : IEquatable<AbyssNodeKey>
+    {
+        public readonly int level;
+        public readonly int3 coord;
+        public AbyssNodeKey(int level, int3 coord) { this.level = level; this.coord = coord; }
+        public bool Equals(AbyssNodeKey o) => level == o.level && coord.Equals(o.coord);
+        public override bool Equals(object obj) => obj is AbyssNodeKey o && Equals(o);
+        public override int GetHashCode() => (int)math.hash(new int4(coord, level));
+        public AbyssNodeKey Parent => new AbyssNodeKey(level + 1, new int3(
+            (int)math.floor(coord.x / 2f), (int)math.floor(coord.y / 2f), (int)math.floor(coord.z / 2f)));
+        public override string ToString() => $"L{level} {coord.x},{coord.y},{coord.z}";
+    }
+
+    public class AbyssChunk
+    {
+        public AbyssNodeKey key;
+        public float size;
+        public float3 min;
+        public bool built, empty, pending;
+        public GameObject go;
+        public Mesh mesh, waterMesh;
+        public GameObject waterGo;
+        public MeshCollider meshCollider;
+        public JobHandle bakeHandle;
+        public bool baking;
+        public bool HasCollider => meshCollider != null && meshCollider.enabled && meshCollider.sharedMesh != null;
+    }
+
+    /// <summary>
+    /// Streams the Abyss as an octree of cubic chunks around the player: every leaf has the same number
+    /// of cells, so detail halves with each doubling of distance and the whole bounded world is always
+    /// visible. Leaves are meshed with Surface Nets by Burst jobs straight from the density field; nothing
+    /// is stored. A replaced chunk stays visible until everything that replaces it is ready (no holes).
+    /// </summary>
+    [DefaultExecutionOrder(-100)]
+    public class AbyssStreamer : MonoBehaviour
+    {
+        public AbyssSettings settings;
+        public Transform player;
+        public bool placePlayerAtSpawn = true;
+
+        public const string PreviewRootName = "Abyss Preview";
+
+        public AbyssParams Params => _p;
+        public AbyssExposure Exposure => _exposure;
+        public bool Initialized => _initialized;
+        public IEnumerable<AbyssChunk> Chunks => _chunks.Values;
+        public int PendingCount => _builds.Count;
+        public event Action ChunksChanged;
+
+        class Build
+        {
+            public AbyssChunk chunk;
+            public bool cancelled;
+            public NativeArray<AbyssColumn> columns;
+            public NativeArray<int> occupied;
+            public NativeArray<float> density;
+            public NativeList<float3> vertices, normals, waterVertices;
+            public NativeList<Color32> colors;
+            public NativeList<int> indices, waterIndices;
+            public JobHandle handle;
+
+            public void Dispose()
+            {
+                if (columns.IsCreated) columns.Dispose();
+                if (occupied.IsCreated) occupied.Dispose();
+                if (density.IsCreated) density.Dispose();
+                if (vertices.IsCreated) vertices.Dispose();
+                if (normals.IsCreated) normals.Dispose();
+                if (colors.IsCreated) colors.Dispose();
+                if (indices.IsCreated) indices.Dispose();
+                if (waterVertices.IsCreated) waterVertices.Dispose();
+                if (waterIndices.IsCreated) waterIndices.Dispose();
+            }
+        }
+
+        readonly Dictionary<AbyssNodeKey, AbyssChunk> _chunks = new Dictionary<AbyssNodeKey, AbyssChunk>();
+        readonly HashSet<AbyssNodeKey> _desired = new HashSet<AbyssNodeKey>();
+        readonly List<AbyssNodeKey> _desiredOrder = new List<AbyssNodeKey>();
+        readonly Dictionary<AbyssNodeKey, int> _pendingBelow = new Dictionary<AbyssNodeKey, int>();
+        readonly List<Build> _builds = new List<Build>();
+        readonly List<AbyssChunk> _scratch = new List<AbyssChunk>();
+        AbyssParams _p;
+        AbyssExposure _exposure;
+        Transform _root;
+        bool _initialized, _preview, _dirty, _changed, _retireDirty;
+        Vector3 _lastCentre = new Vector3(1e9f, 0, 0);
+
+        // ------------------------------------------------------------------ lifecycle
+        void Start()
+        {
+            if (settings == null) { Debug.LogError("[Abyss] AbyssStreamer needs an AbyssSettings asset.", this); enabled = false; return; }
+            ClearEditorPreview();
+            Init(false);
+            Vector3 centre = player != null ? player.position : Vector3.zero;
+            if (placePlayerAtSpawn && player != null)
+            {
+                GetSpawn(out var pos, out var rot);
+                Teleport(player, pos, rot);
+                centre = pos;
+            }
+            BuildImmediate(centre, settings.colliderMaxLevel);
+        }
+
+        void Init(bool preview)
+        {
+            _preview = preview;
+            _p = settings.BuildParams();
+            if (_exposure == null)
+            {
+                _exposure = AbyssExposure.BakeOrLoad(settings);
+                Debug.Log($"[Abyss] Exposure {(_exposure.fromCache ? "loaded" : "baked")} in {_exposure.bakeMs:0} ms ({_exposure.dims.x}x{_exposure.dims.y}x{_exposure.dims.z}).");
+            }
+            var rootGo = new GameObject(preview ? PreviewRootName : "Abyss Chunks");
+            if (preview) rootGo.hideFlags = HideFlags.DontSave;
+            SceneManager.MoveGameObjectToScene(rootGo, gameObject.scene);
+            _root = rootGo.transform;
+            _initialized = true;
+            _dirty = true;
+        }
+
+        void OnDestroy() => Shutdown();
+
+        void Shutdown()
+        {
+            if (!_initialized && _exposure == null) return;
+            foreach (var b in _builds) { b.handle.Complete(); b.Dispose(); }
+            _builds.Clear();
+            foreach (var c in _chunks.Values) { c.bakeHandle.Complete(); DestroyChunkObjects(c); }
+            _chunks.Clear();
+            _exposure?.Dispose();
+            _exposure = null;
+            if (_root != null && !_preview) DestroyObj(_root.gameObject);
+            _initialized = false;
+        }
+
+        // ------------------------------------------------------------------ public API
+        /// <summary>Spawn: on the rim where the spiral path starts, looking across the pit.</summary>
+        public void GetSpawn(out Vector3 position, out Quaternion rotation)
+        {
+            if (!_initialized) _p = settings.BuildParams();
+            float a = _p.spiralStartAngle - 0.02f;
+            float2 dir = new float2(Mathf.Cos(a), Mathf.Sin(a));
+            var col = AbyssField.Column(_p, dir * _p.pitRadius);
+            float2 xz = dir * (col.pitR0 + 22f);
+            float y = AbyssField.SurfaceY(_p, xz);
+            position = new Vector3(xz.x, y + 0.1f, xz.y);
+            // Look along the path's direction of travel (counter-clockwise), turned towards the pit.
+            float2 tangent = new float2(-dir.y, dir.x);
+            float2 look = math.normalize(tangent * 0.8f - dir);
+            rotation = Quaternion.LookRotation(new Vector3(look.x, 0f, look.y), Vector3.up);
+        }
+
+        public float SurfaceY(Vector3 pos) => AbyssField.SurfaceY(_p, new float2(pos.x, pos.z), pos.y + 2f);
+
+        public float Density(Vector3 pos) => AbyssField.Density(_p, pos);
+
+        float ChunkSize(int level) => settings.baseChunkSize * (1 << level);
+
+        // ------------------------------------------------------------------ update
+        void Update()
+        {
+            if (!_initialized || _preview) return;
+            Vector3 centre = player != null ? player.position : Vector3.zero;
+            if ((centre - _lastCentre).sqrMagnitude > 4f) { _dirty = true; _lastCentre = centre; }
+            if (_dirty) { ComputeDesired(centre); _dirty = false; }
+            ScheduleMissing();
+            CompleteBuilds(settings.maxAppliesPerFrame);
+            CompleteBakes();
+            if (_retireDirty) { _retireDirty = false; RetireReplaced(); }
+            if (_changed) { _changed = false; ChunksChanged?.Invoke(); }
+        }
+
+        void ComputeDesired(Vector3 centre)
+        {
+            _retireDirty = true;
+            _desired.Clear();
+            _desiredOrder.Clear();
+            int R = settings.rootLevel;
+            float rootSize = ChunkSize(R);
+            int half = Mathf.CeilToInt(settings.WorldHalfExtent / rootSize);
+            for (int z = -half; z < half; z++)
+                for (int y = -1; y <= 0; y++)
+                    for (int x = -half; x < half; x++)
+                        Collect(R, new int3(x, y, z), centre);
+            // Nearest and finest first.
+            _desiredOrder.Sort((a, b) => Priority(a, centre).CompareTo(Priority(b, centre)));
+        }
+
+        float Priority(AbyssNodeKey k, Vector3 centre) => DistanceTo(k, centre) / ChunkSize(k.level) + k.level * 0.25f;
+
+        float DistanceTo(AbyssNodeKey k, Vector3 p)
+        {
+            float s = ChunkSize(k.level);
+            float3 min = (float3)k.coord * s, max = min + s;
+            float3 q = math.clamp((float3)p, min, max);
+            return math.distance(q, (float3)p);
+        }
+
+        void Collect(int level, int3 coord, Vector3 centre)
+        {
+            var key = new AbyssNodeKey(level, coord);
+            if (level > 0 && DistanceTo(key, centre) < settings.lodFactor * ChunkSize(level))
+            {
+                for (int i = 0; i < 8; i++)
+                    Collect(level - 1, coord * 2 + new int3(i & 1, (i >> 1) & 1, (i >> 2) & 1), centre);
+                return;
+            }
+            _desired.Add(key);
+            _desiredOrder.Add(key);
+        }
+
+        void ScheduleMissing()
+        {
+            foreach (var key in _desiredOrder)
+            {
+                if (_builds.Count >= settings.maxConcurrentJobs) break;
+                if (_chunks.TryGetValue(key, out var chunk) && (chunk.built || chunk.pending)) continue;
+                if (chunk == null) _chunks[key] = chunk = NewChunk(key);
+                Schedule(chunk);
+            }
+        }
+
+        AbyssChunk NewChunk(AbyssNodeKey key)
+        {
+            float s = ChunkSize(key.level);
+            return new AbyssChunk { key = key, size = s, min = (float3)key.coord * s };
+        }
+
+        /// <summary>Removes chunks that are no longer wanted once everything covering their space is ready.</summary>
+        void RetireReplaced()
+        {
+            _pendingBelow.Clear();
+            var pendingSet = new HashSet<AbyssNodeKey>();
+            foreach (var key in _desiredOrder)
+            {
+                if (_chunks.TryGetValue(key, out var c) && c.built) continue;
+                pendingSet.Add(key);
+                var k = key;
+                for (int l = key.level; l < settings.rootLevel; l++)
+                {
+                    k = k.Parent;
+                    _pendingBelow.TryGetValue(k, out int count);
+                    _pendingBelow[k] = count + 1;
+                }
+            }
+            _scratch.Clear();
+            foreach (var c in _chunks.Values)
+            {
+                if (_desired.Contains(c.key)) continue;
+                if (c.pending) { _scratch.Add(c); continue; } // will be cancelled
+                if (_pendingBelow.ContainsKey(c.key)) continue;  // finer replacements not ready
+                bool ancestorPending = false;
+                var k = c.key;
+                for (int l = c.key.level; l < settings.rootLevel && !ancestorPending; l++)
+                {
+                    k = k.Parent;
+                    if (pendingSet.Contains(k)) ancestorPending = true;
+                }
+                if (ancestorPending) continue;
+                _scratch.Add(c);
+            }
+            foreach (var c in _scratch) Unload(c);
+        }
+
+        // ------------------------------------------------------------------ jobs
+        Build Schedule(AbyssChunk chunk)
+        {
+            int n = settings.cellsPerChunk;
+            int g = n + 5;
+            float voxel = chunk.size / n;
+            var b = new Build
+            {
+                chunk = chunk,
+                columns = new NativeArray<AbyssColumn>(g * g, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                occupied = new NativeArray<int>(1, Allocator.Persistent),
+                density = new NativeArray<float>(g * g * g, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                vertices = new NativeList<float3>(8192, Allocator.Persistent),
+                normals = new NativeList<float3>(8192, Allocator.Persistent),
+                colors = new NativeList<Color32>(8192, Allocator.Persistent),
+                indices = new NativeList<int>(8192, Allocator.Persistent),
+                waterVertices = new NativeList<float3>(64, Allocator.Persistent),
+                waterIndices = new NativeList<int>(96, Allocator.Persistent),
+            };
+            var colJob = new AbyssColumnJob { p = _p, min = chunk.min.xz, voxel = voxel, g = g, columns = b.columns };
+            var h = colJob.Schedule(g * g, 32);
+            var rangeJob = new AbyssRangeJob
+            {
+                p = _p, columns = b.columns, occupied = b.occupied,
+                minY = chunk.min.y - 2f * voxel, maxY = chunk.min.y + chunk.size + 2f * voxel,
+            };
+            h = rangeJob.Schedule(h);
+            var densityJob = new AbyssDensityJob { p = _p, columns = b.columns, occupied = b.occupied, min = chunk.min, voxel = voxel, g = g, density = b.density };
+            h = densityJob.Schedule(g * g * g, 512, h);
+            var meshJob = new AbyssMeshJob
+            {
+                p = _p, density = b.density, columns = b.columns, occupied = b.occupied, exposure = _exposure.Grid,
+                s = new AbyssMeshSettings
+                {
+                    n = n, voxel = voxel, min = chunk.min, paletteRows = settings.paletteRows,
+                    groundRow = settings.groundRow, forestFloorRow = settings.forestFloorRow, stoneRow = settings.stoneRow,
+                    greyRow = settings.greyRow, rustRow = settings.rustRow, snowRow = settings.snowRow,
+                    exposureMin = settings.exposureMin,
+                },
+                vertices = b.vertices, normals = b.normals, colors = b.colors, indices = b.indices,
+                waterVertices = b.waterVertices, waterIndices = b.waterIndices,
+            };
+            b.handle = meshJob.Schedule(h);
+            chunk.pending = true;
+            _builds.Add(b);
+            JobHandle.ScheduleBatchedJobs();
+            return b;
+        }
+
+        void CompleteBuilds(int maxApplies)
+        {
+            int applied = 0;
+            for (int i = 0; i < _builds.Count && applied < maxApplies; i++)
+            {
+                var b = _builds[i];
+                if (!b.handle.IsCompleted) continue;
+                b.handle.Complete();
+                _builds.RemoveAt(i--);
+                b.chunk.pending = false;
+                if (!b.cancelled && _chunks.ContainsKey(b.chunk.key))
+                {
+                    Apply(b);
+                    if (b.vertices.Length > 0) applied++;
+                }
+                b.Dispose();
+            }
+        }
+
+        /// <summary>Synchronously builds every desired chunk at or below maxLevel (spawn, preview).</summary>
+        public void BuildImmediate(Vector3 centre, int maxLevel)
+        {
+            ComputeDesired(centre);
+            _lastCentre = centre;
+            var list = new List<Build>();
+            void Flush()
+            {
+                foreach (var b in list)
+                {
+                    b.handle.Complete();
+                    _builds.Remove(b);
+                    b.chunk.pending = false;
+                    Apply(b);
+                    b.Dispose();
+                }
+                list.Clear();
+            }
+            foreach (var key in _desiredOrder)
+            {
+                if (key.level > maxLevel) continue;
+                if (!_chunks.TryGetValue(key, out var chunk)) _chunks[key] = chunk = NewChunk(key);
+                if (chunk.built || chunk.pending) continue;
+                list.Add(Schedule(chunk));
+                if (list.Count >= 64) Flush(); // bounded memory: ~300 KB of native data per build
+            }
+            Flush();
+            foreach (var c in _chunks.Values)
+                if (c.baking) { c.bakeHandle.Complete(); FinishBake(c); }
+        }
+
+        void Apply(Build b)
+        {
+            var chunk = b.chunk;
+            chunk.built = true;
+            _changed = true;
+            _retireDirty = true;
+            if (b.vertices.Length == 0 && b.waterVertices.Length == 0)
+            {
+                chunk.empty = true;
+                return;
+            }
+            EnsureObject(chunk);
+            if (b.vertices.Length > 0)
+            {
+                var mesh = new Mesh { name = "Abyss " + chunk.key };
+                mesh.indexFormat = b.vertices.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+                mesh.SetVertices(b.vertices.AsArray());
+                mesh.SetNormals(b.normals.AsArray());
+                mesh.SetColors(b.colors.AsArray());
+                mesh.SetIndices(b.indices.AsArray(), MeshTopology.Triangles, 0);
+                mesh.RecalculateBounds();
+                chunk.mesh = mesh;
+                chunk.go.GetComponent<MeshFilter>().sharedMesh = mesh;
+                if (chunk.key.level <= settings.colliderMaxLevel && !_preview)
+                {
+                    chunk.bakeHandle = new BakeColliderJob { meshId = mesh.GetEntityId() }.Schedule();
+                    chunk.baking = true;
+                }
+            }
+            if (b.waterVertices.Length > 0 && settings.waterMaterial != null)
+            {
+                chunk.waterGo = new GameObject("Water");
+                chunk.waterGo.transform.SetParent(chunk.go.transform, false);
+                chunk.waterGo.AddComponent<MeshFilter>();
+                var wr = chunk.waterGo.AddComponent<MeshRenderer>();
+                wr.sharedMaterial = settings.waterMaterial;
+                wr.shadowCastingMode = ShadowCastingMode.Off;
+                chunk.waterMesh = new Mesh { name = "Water" };
+                chunk.waterMesh.indexFormat = b.waterVertices.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+                chunk.waterMesh.SetVertices(b.waterVertices.AsArray());
+                chunk.waterMesh.SetIndices(b.waterIndices.AsArray(), MeshTopology.Triangles, 0);
+                chunk.waterMesh.RecalculateNormals();
+                chunk.waterGo.GetComponent<MeshFilter>().sharedMesh = chunk.waterMesh;
+            }
+            if (_preview) foreach (var t in chunk.go.GetComponentsInChildren<Transform>(true)) t.gameObject.hideFlags = HideFlags.DontSave;
+        }
+
+        void CompleteBakes()
+        {
+            foreach (var c in _chunks.Values)
+                if (c.baking && c.bakeHandle.IsCompleted) { c.bakeHandle.Complete(); FinishBake(c); }
+        }
+
+        void FinishBake(AbyssChunk c)
+        {
+            c.baking = false;
+            if (c.go == null || c.mesh == null) return;
+            if (c.meshCollider == null) c.meshCollider = c.go.AddComponent<MeshCollider>();
+            c.meshCollider.sharedMesh = c.mesh;
+            c.meshCollider.enabled = true;
+            _changed = true;
+        }
+
+        void EnsureObject(AbyssChunk chunk)
+        {
+            if (chunk.go != null) return;
+            chunk.go = new GameObject("Chunk " + chunk.key);
+            chunk.go.transform.SetParent(_root, false);
+            chunk.go.transform.localPosition = (Vector3)chunk.min;
+            chunk.go.AddComponent<MeshFilter>();
+            var r = chunk.go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = settings.terrainMaterial;
+            r.shadowCastingMode = chunk.key.level <= 2 ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        }
+
+        void Unload(AbyssChunk chunk)
+        {
+            foreach (var b in _builds) if (b.chunk == chunk) b.cancelled = true;
+            chunk.bakeHandle.Complete();
+            DestroyChunkObjects(chunk);
+            _chunks.Remove(chunk.key);
+            _changed = true;
+        }
+
+        void DestroyChunkObjects(AbyssChunk chunk)
+        {
+            if (chunk.mesh != null) DestroyObj(chunk.mesh);
+            if (chunk.waterMesh != null) DestroyObj(chunk.waterMesh);
+            if (chunk.go != null) DestroyObj(chunk.go);
+            chunk.mesh = null; chunk.waterMesh = null; chunk.go = null; chunk.meshCollider = null;
+        }
+
+        static void DestroyObj(UnityEngine.Object o)
+        {
+            if (o == null) return;
+            if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
+        }
+
+        static void Teleport(Transform t, Vector3 pos, Quaternion rot)
+        {
+            var cc = t.GetComponent<CharacterController>();
+            bool was = cc != null && cc.enabled;
+            if (cc != null) cc.enabled = false;
+            t.SetPositionAndRotation(pos, rot);
+            if (cc != null) cc.enabled = was;
+            Physics.SyncTransforms();
+        }
+
+        /// <summary>Teleports the player and builds the ground there before returning (tests, debug).</summary>
+        public void TeleportPlayer(Vector3 pos, Quaternion rot)
+        {
+            if (player == null) return;
+            Teleport(player, pos, rot);
+            BuildImmediate(pos, settings.colliderMaxLevel);
+            _dirty = true;
+        }
+
+        // ------------------------------------------------------------------ edit-mode preview
+        /// <summary>Builds every chunk the octree wants around a point (all levels) into an unsaved preview object.</summary>
+        public GameObject BuildEditorPreview(Vector3? centre = null)
+        {
+            ClearEditorPreview();
+            if (settings == null) { Debug.LogError("[Abyss] No settings.", this); return null; }
+            Init(true);
+            Vector3 c;
+            if (centre.HasValue) c = centre.Value;
+            else if (player != null) c = player.position;
+            else { GetSpawn(out c, out _); }
+            BuildImmediate(c, settings.rootLevel);
+            var root = _root.gameObject;
+            _chunks.Clear();
+            _exposure?.Dispose();
+            _exposure = null;
+            _initialized = false;
+            return root;
+        }
+
+        public static void ClearEditorPreview()
+        {
+            for (int s = 0; s < SceneManager.sceneCount; s++)
+            {
+                var scene = SceneManager.GetSceneAt(s);
+                if (!scene.isLoaded) continue;
+                foreach (var root in scene.GetRootGameObjects())
+                    if (root.name == PreviewRootName) DestroyObj(root);
+            }
+        }
+    }
+}
