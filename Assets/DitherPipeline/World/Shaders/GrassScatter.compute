@@ -1,0 +1,106 @@
+// GPU grass scatter: one thread per grass cell of a chunk. Same rule as the CPU scatter:
+// hash the cell with the seed, roll against the density, jitter inside the cell.
+#pragma kernel Scatter
+
+
+struct Blade
+{
+    float3 position;
+    float yaw;
+    float height;
+    float width;
+    float lean;
+    float tint;
+};
+
+Texture2D<float4> _Field;       // (quads+1)^2 samples: r = height, g = density
+AppendStructuredBuffer<Blade> _Blades;
+RWStructuredBuffer<uint> _Counter;  // guards the capacity: only the first _Capacity blades are appended
+
+uint _Capacity;
+int _Seed;
+int _CellsPerChunk;
+int _FieldSize;
+int2 _ChunkCell;                // global index of the chunk's first grass cell
+float2 _ChunkLocalMin;          // chunk corner in render space (world - floating origin)
+float _CellSize;
+float _ChunkSize;
+float _MaxDistance;
+float _FadeStart;
+float3 _CameraPos;
+float3 _CameraForward;
+float2 _HeightRange;
+float2 _WidthRange;
+
+uint Mix(uint h)
+{
+    h ^= h >> 16; h *= 0x7FEB352Du;
+    h ^= h >> 15; h *= 0x846CA68Bu;
+    h ^= h >> 16;
+    return h;
+}
+
+uint Hash(int x, int z)
+{
+    uint h = Mix((uint)_Seed * 0x9E3779B9u + 0x2545F491u);
+    h = Mix(h ^ ((uint)x * 0x27D4EB2Du));
+    h = Mix(h ^ ((uint)z * 0x165667B1u));
+    return h;
+}
+
+float NextFloat(inout uint s)
+{
+    s = Mix(s + 0x9E3779B9u);
+    return (s >> 8) * (1.0 / 16777216.0);
+}
+
+float4 Field(float2 local)
+{
+    float step = _ChunkSize / (_FieldSize - 1);
+    float2 g = clamp(local / step, 0.0, _FieldSize - 1.001);
+    int2 i = (int2)floor(g);
+    float2 f = g - i;
+    float4 a = _Field.Load(int3(i, 0));
+    float4 b = _Field.Load(int3(i + int2(1, 0), 0));
+    float4 c = _Field.Load(int3(i + int2(0, 1), 0));
+    float4 d = _Field.Load(int3(i + int2(1, 1), 0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+[numthreads(8, 8, 1)]
+void Scatter(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _CellsPerChunk || (int)id.y >= _CellsPerChunk) return;
+
+    uint s = Hash(_ChunkCell.x + (int)id.x, _ChunkCell.y + (int)id.y);
+    float roll = NextFloat(s);
+    float2 inCell = float2(NextFloat(s), NextFloat(s));
+    float2 local = (float2(id.xy) + inCell) * _CellSize;
+
+    float3 pos = float3(_ChunkLocalMin.x + local.x, 0.0, _ChunkLocalMin.y + local.y);
+    float2 toCam = pos.xz - _CameraPos.xz;
+    float dist = length(toCam);
+    if (dist > _MaxDistance) return;
+
+    // Cheap culling: behind the camera (with a margin near the player).
+    float2 fwd = normalize(_CameraForward.xz + 1e-5);
+    if (dist > 4.0 && dot(toCam / dist, fwd) < -0.25) return;
+
+    float4 field = Field(local);
+    float fade = saturate(1.0 - (dist - _FadeStart) / max(_MaxDistance - _FadeStart, 0.01));
+    if (roll >= field.g * fade) return;
+
+    pos.y = field.r - 0.04;
+    Blade b;
+    b.position = pos;
+    b.yaw = NextFloat(s) * 6.2831853;
+    b.height = lerp(_HeightRange.x, _HeightRange.y, NextFloat(s)) * lerp(0.55, 1.0, field.g);
+    b.width = lerp(_WidthRange.x, _WidthRange.y, NextFloat(s));
+    b.lean = (NextFloat(s) - 0.3) * 0.6;
+    b.tint = NextFloat(s);
+
+    uint index;
+    InterlockedAdd(_Counter[0], 1, index);
+    if (index < _Capacity) _Blades.Append(b);
+}
+

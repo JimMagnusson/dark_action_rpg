@@ -102,6 +102,15 @@ namespace DitherPipeline
             distance = Mathf.Clamp(distance - scroll * zoomStep, minDistance, maxDistance);
         }
 
-        void OnDisable() => Cursor.lockState = CursorLockMode.None;
+        void OnEnable() => World.FloatingOrigin.Shifted += OnOriginShift;
+
+        void OnDisable()
+        {
+            World.FloatingOrigin.Shifted -= OnOriginShift;
+            Cursor.lockState = CursorLockMode.None;
+        }
+
+        // The procedural world recentres everything on the player now and then; keep the smoothing continuous.
+        void OnOriginShift(Vector3 delta) => _smoothedTarget -= delta;
     }
 }

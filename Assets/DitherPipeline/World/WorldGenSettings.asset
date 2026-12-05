@@ -1,0 +1,358 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b97c806906ce8c041993f2bd4131f090, type: 3}
+  m_Name: WorldGenSettings
+  m_EditorClassIdentifier: Assembly-CSharp::DitherPipeline.World.WorldGenSettings
+  seed: 1337
+  chunkSize: 64
+  chunkResolution: 32
+  lod0Radius: 1
+  lod1Radius: 3
+  viewRadiusChunks: 6
+  skirtDepth: 4
+  maxConcurrentChunkJobs: 6
+  maxChunkAppliesPerFrame: 2
+  floatingOriginThreshold: 2048
+  baseHeight: 0
+  continentFrequency: 0.0004
+  continentAmplitude: 25
+  hillFrequency: 0.0055
+  hillAmplitude: 12
+  hillOctaves: 4
+  mountainFrequency: 0.0016
+  mountainAmplitude: 55
+  mountainMaskFrequency: 0.00035
+  mountainMaskLow: 0.55
+  mountainMaskHigh: 0.8
+  riverFrequency: 0.0007
+  riverHalfWidth: 4
+  bankWidth: 8
+  valleyWidth: 70
+  riverDepth: 2
+  waterDrop: 0.8
+  riverWarpFrequency: 0.002
+  riverWarpAmplitude: 120
+  lakeFrequency: 0.0015
+  lakeThreshold: 0.72
+  lakeWiden: 35
+  pathFrequency: 0.0017
+  pathHalfWidth: 1.2
+  pathWarpFrequency: 0.006
+  pathWarpAmplitude: 30
+  pathPresenceFrequency: 0.0008
+  pathPresenceThreshold: 0.42
+  forestFrequency: 0.0025
+  forestLow: 0.42
+  forestHigh: 0.62
+  clearingFrequency: 0.012
+  clearingThreshold: 0.8
+  paletteRows: 16
+  groundRow: 9
+  forestFloorRow: 1
+  pathRow: 4
+  rockRow: 8
+  bankRow: 8
+  rockSlope: 38
+  terrainMaterial: {fileID: 2100000, guid: 86def10fb28df5a408e785f2d448fc2d, type: 2}
+  waterMaterial: {fileID: 2100000, guid: a1fd0a9fc769c7543b58c28feefaba06, type: 2}
+  stoneMaterial: {fileID: 2100000, guid: 9672747a5d947364cb3f4c10570679a3, type: 2}
+  flagstoneMaterial: {fileID: 2100000, guid: d32390e8f5958af419125b86cc57b539, type: 2}
+  woodMaterial: {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
+  ironMaterial: {fileID: 2100000, guid: ebaf272818e936e4eb51d6a3388bf951, type: 2}
+  fireMaterial: {fileID: 2100000, guid: f70bbf1d171b55d4ab1945ddc81659fa, type: 2}
+  layers:
+  - name: Pines
+    enabled: 1
+    cellSize: 4
+    maxDensity: 0.6
+    baseDensity: 0.35
+    densityFrequency: 0.02
+    densityLow: 0.2
+    densityHigh: 0.6
+    forestWeight: 1
+    minSlope: 0
+    maxSlope: 38
+    minHeight: -1000
+    maxHeight: 1000
+    waterMargin: 1.5
+    avoidPaths: 1
+    pathMargin: 1
+    avoidClearings: 1
+    avoidStructures: 1
+    jitter: 1
+    scaleRange: {x: 0.75, y: 1.4}
+    maxTilt: 3
+    alignToSlope: 0
+    sink: 0.3
+    meshKind: 1
+    variantCount: 6
+    customMeshes: []
+    patchInfluence: 0.5
+    patchFrequency: 0.008
+    materials:
+    - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
+    - {fileID: 2100000, guid: bd178f0c8d85a20479e44237902f131c, type: 2}
+    castShadows: 1
+    renderDistance: 200
+    collider: 1
+    colliderRadius: 0.3
+    colliderHeight: 6
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 35
+  - name: Dead Trees
+    enabled: 1
+    cellSize: 7
+    maxDensity: 0.3
+    baseDensity: 0.15
+    densityFrequency: 0.01
+    densityLow: 0.3
+    densityHigh: 0.8
+    forestWeight: -0.5
+    minSlope: 0
+    maxSlope: 35
+    minHeight: -1000
+    maxHeight: 1000
+    waterMargin: 1.5
+    avoidPaths: 1
+    pathMargin: 1
+    avoidClearings: 1
+    avoidStructures: 1
+    jitter: 0.9
+    scaleRange: {x: 0.8, y: 1.3}
+    maxTilt: 8
+    alignToSlope: 0
+    sink: 0.3
+    meshKind: 0
+    variantCount: 8
+    customMeshes: []
+    patchInfluence: 0.3
+    patchFrequency: 0.008
+    materials:
+    - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
+    castShadows: 1
+    renderDistance: 200
+    collider: 1
+    colliderRadius: 0.25
+    colliderHeight: 4
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 35
+  - name: Rocks
+    enabled: 1
+    cellSize: 5
+    maxDensity: 0.22
+    baseDensity: 0.3
+    densityFrequency: 0.015
+    densityLow: 0.4
+    densityHigh: 0.8
+    forestWeight: 0
+    minSlope: 0
+    maxSlope: 70
+    minHeight: -1000
+    maxHeight: 1000
+    waterMargin: -2
+    avoidPaths: 1
+    pathMargin: 1
+    avoidClearings: 0
+    avoidStructures: 1
+    jitter: 0.9
+    scaleRange: {x: 0.4, y: 1.4}
+    maxTilt: 25
+    alignToSlope: 0.7
+    sink: 0.25
+    meshKind: 2
+    variantCount: 8
+    customMeshes: []
+    patchInfluence: 0.7
+    patchFrequency: 0.008
+    materials:
+    - {fileID: 2100000, guid: 9672747a5d947364cb3f4c10570679a3, type: 2}
+    castShadows: 1
+    renderDistance: 120
+    collider: 3
+    colliderRadius: 0.45
+    colliderHeight: 4
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 35
+  - name: Boulders
+    enabled: 1
+    cellSize: 22
+    maxDensity: 0.4
+    baseDensity: 0.05
+    densityFrequency: 0.004
+    densityLow: 0.45
+    densityHigh: 0.75
+    forestWeight: 0
+    minSlope: 0
+    maxSlope: 45
+    minHeight: -1000
+    maxHeight: 1000
+    waterMargin: 1.5
+    avoidPaths: 1
+    pathMargin: 1
+    avoidClearings: 1
+    avoidStructures: 1
+    jitter: 0.9
+    scaleRange: {x: 1, y: 2.4}
+    maxTilt: 15
+    alignToSlope: 0.5
+    sink: 0.6
+    meshKind: 3
+    variantCount: 4
+    customMeshes: []
+    patchInfluence: 0.7
+    patchFrequency: 0.008
+    materials:
+    - {fileID: 2100000, guid: 9672747a5d947364cb3f4c10570679a3, type: 2}
+    castShadows: 1
+    renderDistance: 260
+    collider: 3
+    colliderRadius: 1.1
+    colliderHeight: 4
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 45
+  - name: Stumps
+    enabled: 1
+    cellSize: 9
+    maxDensity: 0.2
+    baseDensity: 0.2
+    densityFrequency: 0.01
+    densityLow: 0.35
+    densityHigh: 0.7
+    forestWeight: 1
+    minSlope: 0
+    maxSlope: 35
+    minHeight: -1000
+    maxHeight: 1000
+    waterMargin: 1.5
+    avoidPaths: 1
+    pathMargin: 1
+    avoidClearings: 1
+    avoidStructures: 1
+    jitter: 0.9
+    scaleRange: {x: 0.8, y: 1.3}
+    maxTilt: 6
+    alignToSlope: 0
+    sink: 0.1
+    meshKind: 5
+    variantCount: 4
+    customMeshes: []
+    patchInfluence: 0.7
+    patchFrequency: 0.008
+    materials:
+    - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
+    castShadows: 1
+    renderDistance: 90
+    collider: 1
+    colliderRadius: 0.35
+    colliderHeight: 0.8
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 35
+  - name: Dead Bushes
+    enabled: 1
+    cellSize: 3
+    maxDensity: 0.22
+    baseDensity: 0.25
+    densityFrequency: 0.03
+    densityLow: 0.35
+    densityHigh: 0.7
+    forestWeight: -0.3
+    minSlope: 0
+    maxSlope: 35
+    minHeight: -1000
+    maxHeight: 1000
+    waterMargin: 1.5
+    avoidPaths: 1
+    pathMargin: 1
+    avoidClearings: 1
+    avoidStructures: 1
+    jitter: 0.9
+    scaleRange: {x: 0.6, y: 1.3}
+    maxTilt: 10
+    alignToSlope: 0
+    sink: 0.05
+    meshKind: 6
+    variantCount: 6
+    customMeshes: []
+    patchInfluence: 0.7
+    patchFrequency: 0.008
+    materials:
+    - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
+    castShadows: 0
+    renderDistance: 80
+    collider: 0
+    colliderRadius: 0.3
+    colliderHeight: 4
+    colliderBox: {x: 0.6, y: 1, z: 0.2}
+    colliderDistance: 35
+  - name: Lone Graves
+    enabled: 1
+    cellSize: 9
+    maxDensity: 0.35
+    baseDensity: 0
+    densityFrequency: 0.006
+    densityLow: 0.78
+    densityHigh: 0.9
+    forestWeight: 0
+    minSlope: 0
+    maxSlope: 20
+    minHeight: -1000
+    maxHeight: 1000
+    waterMargin: 1.5
+    avoidPaths: 1
+    pathMargin: 1
+    avoidClearings: 1
+    avoidStructures: 1
+    jitter: 0.9
+    scaleRange: {x: 0.85, y: 1.15}
+    maxTilt: 12
+    alignToSlope: 0
+    sink: 0.1
+    meshKind: 4
+    variantCount: 6
+    customMeshes: []
+    patchInfluence: 0.7
+    patchFrequency: 0.008
+    materials:
+    - {fileID: 2100000, guid: 9672747a5d947364cb3f4c10570679a3, type: 2}
+    castShadows: 1
+    renderDistance: 100
+    collider: 2
+    colliderRadius: 0.3
+    colliderHeight: 4
+    colliderBox: {x: 0.65, y: 1.3, z: 0.2}
+    colliderDistance: 35
+  grassEnabled: 1
+  grassCompute: {fileID: 7200000, guid: f628b42c3b1df924db83377f69f29580, type: 3}
+  grassMaterial: {fileID: 2100000, guid: 18100d4ce3cd7674385eba832e2349b4, type: 2}
+  grassCellSize: 0.25
+  grassDistance: 42
+  grassFadeStart: 28
+  grassHeight: {x: 0.3, y: 0.7}
+  grassWidth: {x: 0.09, y: 0.16}
+  grassCapacity: 262144
+  grassFrequency: 0.02
+  grassLow: 0.2
+  grassHigh: 0.6
+  structureCellSize: 384
+  structureChance: 0.6
+  structureMaxStep: 6
+  structureWeights:
+  - type: 1
+    weight: 1.2
+  - type: 2
+    weight: 1
+  - type: 3
+    weight: 0.8
+  - type: 0
+    weight: 0.3
+  placeablePrefabs: []
+  saveFileName: world_{seed}.json
