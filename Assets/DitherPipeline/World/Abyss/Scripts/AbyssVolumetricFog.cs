@@ -28,35 +28,43 @@ namespace DitherPipeline.World
         [Range(8, 96)] public int steps = 40;
         [Tooltip("Rays stop here (m). Beyond it the fog is taken as reached.")]
         public float maxDistance = 2500f;
-        [Tooltip("Fog density (per m) far below everything else gets multiplied by this; 1 = as set.")]
+        [Tooltip("Multiplies every density below; 1 = as set.")]
         [Range(0f, 4f)] public float densityScale = 1f;
 
-        [Header("Pit haze (thickens with depth)")]
+        [Header("Distance from the camera")]
+        [Tooltip("No fog within this distance (m): the area around the player stays clear.")]
+        public float clearRadius = 35f;
+        [Tooltip("Fog reaches its full density at this distance (m).")]
+        public float fullRadius = 220f;
+
+        [Header("Aerial haze (smooth, thickens with depth)")]
         [Tooltip("Haze density (per m) just below the rim.")]
-        public float rimDensity = 0.00015f;
+        public float rimDensity = 0.00006f;
         [Tooltip("Haze density (per m) at deepDepth and below.")]
-        public float deepDensity = 0.0008f;
+        public float deepDensity = 0.00028f;
         [Tooltip("Depth below the rim (m) where the haze reaches deepDensity.")]
         public float deepDepth = 1400f;
-        [Tooltip("Haze density above the rim (aerial haze on the surface).")]
-        public float surfaceDensity = 0.00005f;
+        [Tooltip("Haze density above the rim (on the surface).")]
+        public float surfaceDensity = 0f;
 
-        [Header("Valley fog on the tiers")]
-        [Tooltip("Density (per m) in the middle of each tier's fog band.")]
-        public float tierDensity = 0.0045f;
-        [Tooltip("Height of the band's centre above the tier's base level (m).")]
+        [Header("Fog clumps (patchy banks, some places thick, others clear)")]
+        [Tooltip("Density (per m) inside a clump anywhere in the pit.")]
+        public float clumpDensity = 0.004f;
+        [Tooltip("Extra clump density in a band lying on each tier (valley fog).")]
+        public float tierDensity = 0.006f;
+        [Tooltip("Height of the band's centre relative to the tier's base level (m).")]
         public float tierFogHeight = -10f;
         [Tooltip("Half thickness of the band (m).")]
-        public float tierFogThickness = 30f;
-        [Tooltip("Thin layers half way between tiers (looking down a chasm shows stacked layers).")]
-        public float gapDensity = 0.0012f;
-        public float gapThickness = 30f;
-
-        [Header("Wisps (3D noise)")]
-        [Tooltip("Size of the big billows (m).")]
-        public float noiseScale = 220f;
-        [Range(0f, 1f)] public float noiseStrength = 0.85f;
-        [Tooltip("Drift of the noise (m/s).")]
+        public float tierFogThickness = 40f;
+        [Tooltip("Size of a clump (m).")]
+        public float clumpScale = 170f;
+        [Tooltip("How much of a foggy region is filled with clumps.")]
+        [Range(0f, 1f)] public float clumpCoverage = 0.35f;
+        [Tooltip("Size of the foggy and clear regions (m).")]
+        public float regionScale = 900f;
+        [Tooltip("How much of the world is a foggy region.")]
+        [Range(0f, 1f)] public float regionCoverage = 0.5f;
+        [Tooltip("Drift of the clumps (m/s).")]
         public Vector3 wind = new Vector3(2.5f, 0.4f, 1.2f);
 
         [Header("Light")]
@@ -67,17 +75,19 @@ namespace DitherPipeline.World
         [Tooltip("Brightness added by direct light (the shafts).")]
         [Range(0f, 3f)] public float directLight = 1.1f;
         [Tooltip("Extra dust density (per m) inside the shafts, so light shafts show as columns.")]
-        public float shaftDust = 0.0015f;
+        public float shaftDust = 0.0008f;
         [Tooltip("Light grid cell = this x the exposure cell (2 = 32 m).")]
         [Range(1, 4)] public int lightFactor = 2;
 
         [Header("Look")]
         [Tooltip("Palette row the fog takes its colours from.")]
         public int hazeRow = 14;
-        [Tooltip("The fog never covers more than this much of a pixel's dither (keeps far shapes faintly readable).")]
-        [Range(0f, 1f)] public float maxOpacity = 0.85f;
-        [Tooltip("Dither strength of the fog's brightness bands.")]
-        [Range(0f, 1f)] public float ditherStrength = 1f;
+        [Tooltip("At most this much of the way from a surface's own brightness to the fog's (keeps far shapes readable).")]
+        [Range(0f, 1f)] public float maxOpacity = 0.65f;
+        [Tooltip("Scales the fog's brightness before it picks a palette band (below 1 keeps it off the brightest bands).")]
+        [Range(0f, 1.5f)] public float brightness = 0.8f;
+        [Tooltip("Where the fog is at least this thick, surfaces take the haze row's colours instead of their own.")]
+        [Range(0f, 1f)] public float hazeColourAt = 0.45f;
         public bool showInSceneView = true;
 
         Material _mat;
@@ -98,6 +108,7 @@ namespace DitherPipeline.World
         static readonly int WindId = Shader.PropertyToID("_FogWind");
         static readonly int LightingId = Shader.PropertyToID("_FogLighting");
         static readonly int LookId = Shader.PropertyToID("_FogLook");
+        static readonly int NearId = Shader.PropertyToID("_FogNear");
         static readonly int RampId = Shader.PropertyToID("_FogRamp");
         static readonly int RampSizeId = Shader.PropertyToID("_FogRampSize");
         static readonly int NoiseFallbackId = Shader.PropertyToID("_FogDitherTex");
@@ -110,10 +121,12 @@ namespace DitherPipeline.World
             _mat = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
             _pass = new FogPass(_mat);
             RenderPipelineManager.beginCameraRendering += OnBeginCamera;
+            LinkDitherFade(true);
         }
 
         void OnDisable()
         {
+            LinkDitherFade(false);
             RenderPipelineManager.beginCameraRendering -= OnBeginCamera;
             Kill(ref _mat);
             Kill(ref _light);
@@ -121,6 +134,15 @@ namespace DitherPipeline.World
             Kill(ref _white);
             _lightKey = 0;
             _pass = null;
+        }
+
+        /// <summary>The far-dither fade only makes sense with the fog lifting far brightness: with 4 palette bands, dark
+        /// distant ground without dither rounds to black. So it follows the fog on and off.</summary>
+        void LinkDitherFade(bool on)
+        {
+            if (!TryGetComponent<DitherDistanceFade>(out var fade)) return;
+            fade.linkedTo = this;
+            fade.Apply(on);
         }
 
         static void Kill<T>(ref T o) where T : Object
@@ -167,9 +189,11 @@ namespace DitherPipeline.World
             }
 
             float yBottom = Mathf.Max(s.pitFloorY, rim - s.layerDepth - 400f);
-            _mat.SetVector(MarchId, new Vector4(steps, maxDistance, yBottom, rim + 150f));
+            _mat.SetVector(MarchId, new Vector4(steps, maxDistance, yBottom, rim + (surfaceDensity > 0f ? 150f : 20f)));
+            _mat.SetFloat("_FogRimY", rim);
             _mat.SetVector(HazeId, new Vector4(rimDensity * densityScale, deepDensity * densityScale, Mathf.Max(1f, deepDepth), surfaceDensity * densityScale));
-            _mat.SetVector(TierId, new Vector4(tierDensity * densityScale, Mathf.Max(1f, tierFogThickness), gapDensity * densityScale, Mathf.Max(1f, gapThickness)));
+            _mat.SetVector(TierId, new Vector4(tierDensity * densityScale, Mathf.Max(1f, tierFogThickness), clumpDensity * densityScale, 0f));
+            _mat.SetVector(NearId, new Vector4(Mathf.Max(0f, clearRadius), Mathf.Max(clearRadius + 1f, fullRadius), 0f, 0f));
 
             var p = s.BuildParams();
             var ty = new Vector4(1e6f, 1e6f, 1e6f, 1e6f);
@@ -180,7 +204,7 @@ namespace DitherPipeline.World
             _mat.SetFloat("_FogTierSpacing", p.tierSpacing);
 
             float t = Application.isPlaying ? Time.time : 0f;
-            _mat.SetVector(NoiseId, new Vector4(1f / Mathf.Max(10f, noiseScale), noiseStrength, 0f, 0f));
+            _mat.SetVector(NoiseId, new Vector4(1f / Mathf.Max(10f, clumpScale), clumpCoverage, 1f / Mathf.Max(10f, regionScale), regionCoverage));
             _mat.SetVector(WindId, wind * t);
             _mat.SetVector(LightingId, new Vector4(ambient, skyLight, directLight, shaftDust * densityScale));
 
@@ -201,7 +225,7 @@ namespace DitherPipeline.World
                 _mat.SetTexture(NoiseFallbackId, dither);
                 _mat.SetVector(NoiseFallbackSizeId, new Vector4(dither.width, dither.height, 0f, 0f));
             }
-            _mat.SetVector(LookId, new Vector4(Mathf.Clamp(hazeRow, 0, rampSize.y - 1f), maxOpacity, ditherStrength, 0f));
+            _mat.SetVector(LookId, new Vector4(Mathf.Clamp(hazeRow, 0, rampSize.y - 1f), maxOpacity, hazeColourAt, brightness));
             return true;
         }
 

@@ -248,6 +248,7 @@ namespace DitherPipeline.Editor
             var vfog = camGo.AddComponent<AbyssVolumetricFog>();
             vfog.shader = Shader.Find("Hidden/DitherPipeline/AbyssVolumetricFog");
             vfog.enabled = settings.volumetricFog;
+            camGo.AddComponent<DitherDistanceFade>();
             var tpc = camGo.AddComponent<ThirdPersonCamera>();
             tpc.target = player.transform;
             camGo.transform.position = spawnPos + Vector3.up * 2.4f + spawnRot * Vector3.back * 4.5f;
@@ -415,6 +416,9 @@ namespace DitherPipeline.Editor
                 var fog = cam.GetComponent<DitherFog>();
                 // Renders follow the scene's fog toggle; -noFog forces it off.
                 bool fogOn = fog.enabled && !System.Environment.GetCommandLineArgs().Contains("-noFog");
+                // -noVFog renders with the volumetric fog off (as the V key does in play mode).
+                var vfogComp = cam.GetComponent<AbyssVolumetricFog>();
+                if (vfogComp != null && System.Environment.GetCommandLineArgs().Contains("-noVFog")) vfogComp.enabled = false;
                 void Shot(string name, Vector3 pos, Vector3 lookAt)
                 {
                     cam.transform.position = pos;

@@ -77,7 +77,7 @@ namespace DitherPipeline.World
         {
             var mat = new Material(s.waterfallMaterial) { name = "Waterfall (runtime)" };
             _waterMats.Add(mat);
-            var spray = s.mistMaterial != null ? new Material(s.mistMaterial) { name = "Spray (runtime)" } : null;
+            var spray = s.waterfallSpray && s.mistMaterial != null ? new Material(s.mistMaterial) { name = "Spray (runtime)" } : null;
             if (spray != null) { spray.SetFloat("_Cutoff", 0.3f); _mistMats.Add(spray); }
 
             foreach (var (angle, arcWidth) in FindOutlets(p))

@@ -131,6 +131,7 @@ Shader "DitherPipeline/RampLit"
         float4 _DitherPatternSize;   // xy = size of the global threshold pattern; 0 = use the material's _DitherTex
         float4 _DitherFog;           // x = start distance, y = end distance, z = strength (DitherFog component); unset = off
         float4 _DitherHeightFog;     // x = top, y = bottom, z = strength, w = near fade distance (DitherFog height fog); unset = off
+        float4 _DitherDistanceFade;  // x = start distance, y = end distance, z = dither strength left at the end (DitherDistanceFade); unset = off
 
         // Dither threshold in [0,1) at this screen pixel (in the low-res render target's pixel grid).
         // Blue noise by default; a global pattern (halftone dots, lines, Bayer) replaces it when set.
@@ -143,13 +144,18 @@ Shader "DitherPipeline/RampLit"
             return globalPattern ? LOAD_TEXTURE2D(_DitherPatternTex, pix).r : LOAD_TEXTURE2D(_DitherTex, pix).r;
         }
 
-        // Alpha test shared by all passes. Dithered alpha uses the blue noise as a per-pixel cutoff.
-        void ClipAlpha(float2 uv, float2 positionCSxy)
+        // Alpha test shared by all passes. Dithered alpha uses the blue noise as a per-pixel cutoff; with
+        // DitherDistanceFade that noise fades with view depth (SV_Position.w), so far mist and waterfalls get
+        // clean edges instead of salt-and-pepper. View depth is the same in the depth and colour passes.
+        void ClipAlpha(float2 uv, float4 positionCS)
         {
             if (_AlphaClip > 0.5)
             {
                 float a = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv).a;
-                float cutoff = (_DitherAlpha > 0.5) ? lerp(_Cutoff, DitherNoise(positionCSxy), 0.8) : _Cutoff;
+                float amount = 0.8;
+                if (_DitherDistanceFade.y > _DitherDistanceFade.x)
+                    amount *= lerp(1.0, _DitherDistanceFade.z, saturate((positionCS.w - _DitherDistanceFade.x) / (_DitherDistanceFade.y - _DitherDistanceFade.x)));
+                float cutoff = (_DitherAlpha > 0.5) ? lerp(_Cutoff, DitherNoise(positionCS.xy), amount) : _Cutoff;
                 clip(a - cutoff);
             }
         }
@@ -279,7 +285,7 @@ Shader "DitherPipeline/RampLit"
                 UNITY_SETUP_INSTANCE_ID(input);
                 ClipLod(input.lodFade, input.positionCS.xy);
                 float2 uv = TRANSFORM_TEX(input.uv0, _BaseMap);
-                ClipAlpha(uv, input.positionCS.xy);
+                ClipAlpha(uv, input.positionCS);
 
                 // Double-sided (Cull Off): back faces, like the inside of a helmet, get the flipped normal
                 // so they are lit as the inside surface instead of mirroring the outside.
@@ -383,7 +389,15 @@ Shader "DitherPipeline/RampLit"
                 }
 
                 // ---- 4 + 5. Quantize with blue-noise dither, then ramp lookup
-                float n = 0.5 + (DitherNoise(input.positionCS.xy) - 0.5) * _DitherStrength;
+                // Far surfaces get less dither (DitherDistanceFade): distant detail turns into flat bands
+                // instead of salt-and-pepper noise.
+                float ditherAmount = _DitherStrength;
+                if (_DitherDistanceFade.y > _DitherDistanceFade.x)
+                {
+                    float dd = distance(GetCameraPositionWS(), input.positionWS);
+                    ditherAmount *= lerp(1.0, _DitherDistanceFade.z, saturate((dd - _DitherDistanceFade.x) / (_DitherDistanceFade.y - _DitherDistanceFade.x)));
+                }
+                float n = 0.5 + (DitherNoise(input.positionCS.xy) - 0.5) * ditherAmount;
                 float k = clamp(floor(saturate(v) * (bands - 1.0) + n), 0.0, bands - 1.0);
                 // Row 0 is the top row of the image; textures are stored bottom-up.
                 int2 texel = int2(k, rows - 1.0 - row);
@@ -453,7 +467,7 @@ Shader "DitherPipeline/RampLit"
             half4 ShadowFrag(Varyings input) : SV_Target
             {
                 ClipLod(input.lodFade, input.positionCS.xy);
-                ClipAlpha(input.uv, input.positionCS.xy);
+                ClipAlpha(input.uv, input.positionCS);
                 return 0;
             }
             ENDHLSL
@@ -502,7 +516,7 @@ Shader "DitherPipeline/RampLit"
             half DepthFrag(Varyings input) : SV_Target
             {
                 ClipLod(input.lodFade, input.positionCS.xy);
-                ClipAlpha(input.uv, input.positionCS.xy);
+                ClipAlpha(input.uv, input.positionCS);
                 return input.positionCS.z;
             }
             ENDHLSL
@@ -554,7 +568,7 @@ Shader "DitherPipeline/RampLit"
             half4 DNFrag(Varyings input, FRONT_FACE_TYPE isFrontFace : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 ClipLod(input.lodFade, input.positionCS.xy);
-                ClipAlpha(input.uv, input.positionCS.xy);
+                ClipAlpha(input.uv, input.positionCS);
                 float3 normalWS = normalize(input.normalWS) * IS_FRONT_VFACE(isFrontFace, 1.0, -1.0);
                 #if defined(_GBUFFER_NORMALS_OCT)
                     float2 oct = saturate(PackNormalOctQuadEncode(normalWS) * 0.5 + 0.5);

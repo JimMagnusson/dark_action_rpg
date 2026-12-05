@@ -53,6 +53,7 @@ Shader "DitherPipeline/RampGrass"
         float4 _DitherPatternSize;
         float4 _DitherFog;
         float4 _DitherHeightFog;     // x = top, y = bottom, z = strength, w = near fade distance (DitherFog height fog); unset = off
+        float4 _DitherDistanceFade;  // x = start, y = end distance, z = dither strength left at the end (DitherDistanceFade); unset = off
 
         struct Blade
         {
@@ -191,7 +192,10 @@ Shader "DitherPipeline/RampGrass"
                     v *= 1.0 - hf * _DitherHeightFog.z * _FogAmount * saturate(dh / _DitherHeightFog.w);
                 }
 
-                float n = 0.5 + (DitherNoise(input.positionCS.xy) - 0.5) * _DitherStrength;
+                float ditherAmount = _DitherStrength;
+                if (_DitherDistanceFade.y > _DitherDistanceFade.x)
+                    ditherAmount *= lerp(1.0, _DitherDistanceFade.z, saturate((distance(GetCameraPositionWS(), input.positionWS) - _DitherDistanceFade.x) / (_DitherDistanceFade.y - _DitherDistanceFade.x)));
+                float n = 0.5 + (DitherNoise(input.positionCS.xy) - 0.5) * ditherAmount;
                 float k = clamp(floor(saturate(v) * (bands - 1.0) + n), 0.0, bands - 1.0);
                 float row = clamp(_RampRow, 0.0, rows - 1.0);
                 int2 texel = int2(k, rows - 1.0 - row);

@@ -1,6 +1,6 @@
 // Volumetric fog for the Abyss (AbyssVolumetricFog.cs). Full-screen pass after opaques at the low internal
-// resolution: marches each pixel's view ray through a density field lit by a baked light grid, then picks,
-// with a dither, either the scene pixel or a haze colour from the palette. Output is always a palette colour.
+// resolution: marches each pixel's view ray through a density field lit by a baked light grid, then moves
+// each pixel's palette band towards the fog's brightness (no extra dither). Output is always a palette colour.
 Shader "Hidden/DitherPipeline/AbyssVolumetricFog"
 {
     SubShader
@@ -27,16 +27,17 @@ Shader "Hidden/DitherPipeline/AbyssVolumetricFog"
 
             float4 _FogLightMin, _FogLightSize;
             float4 _FogMarch;       // x = steps, y = max distance, z = lowest fog y, w = highest fog y
-            float4 _FogHaze;        // x = density at rim, y = deep density, z = deep depth, w = surface density
-            float4 _FogTier;        // x = tier band density, y = half thickness, z = gap density, w = gap half thickness
+            float4 _FogHaze;        // aerial haze: x = at rim, y = deep, z = deep depth, w = surface
+            float4 _FogTier;        // clump density: x = extra in tier bands, y = band half thickness, z = anywhere in the pit
             float4 _FogTierY;       // band centres (1e6 = unused)
-            float _FogTierCount, _FogTierSpacing;
-            float4 _FogNoiseParams; // x = 1/scale, y = strength
+            float _FogTierCount, _FogTierSpacing, _FogRimY;
+            float4 _FogNoiseParams; // x = 1/clump scale, y = clump coverage, z = 1/region scale, w = region coverage
             float4 _FogWind;        // xyz = noise offset (m)
             float4 _FogLighting;    // x = ambient, y = sky, z = direct, w = shaft dust density
-            float4 _FogLook;        // x = palette row, y = max opacity, z = dither strength
+            float4 _FogLook;        // x = haze palette row, y = max strength, z = fog amount where colours switch to the haze row, w = brightness
             float4 _FogRampSize;    // xy = bands, rows
             float4 _FogDitherSize;
+            float4 _FogNear;        // x = clear radius, y = radius where the fog is full
 
             // Globals shared with DitherRampLit (unset = 0).
             TEXTURE2D(_DitherPatternTex);
@@ -59,34 +60,35 @@ Shader "Hidden/DitherPipeline/AbyssVolumetricFog"
                 return exp(-x * x);
             }
 
-            // Fog density (per m) at a world position, before the wisps.
-            float Layers(float3 p)
+            // Smooth aerial haze (per m): faint on the surface, thickening with depth below the rim.
+            float Aerial(float3 p)
             {
-                float rim = _FogMarch.w - 150.0;
-                float depth = rim - p.y;
-                float d = depth < 0.0
+                float depth = _FogRimY - p.y;
+                return depth < 0.0
                     ? _FogHaze.w
                     : lerp(_FogHaze.x, _FogHaze.y, smoothstep(0.0, 1.0, saturate(depth / _FogHaze.z)));
+            }
+
+            // Where the clumps may form (per m inside a clump): anywhere in the pit, thicker in a band on each tier.
+            float ClumpBase(float3 p)
+            {
+                float d = (_FogRimY - p.y) > 0.0 ? _FogTier.z : 0.0;
                 [unroll] for (int k = 0; k < 4; k++)
-                {
-                    if (k < (int)_FogTierCount)
-                    {
-                        float c = _FogTierY[k];
-                        d += _FogTier.x * Band(p.y, c, _FogTier.y);
-                        d += _FogTier.z * Band(p.y, c + _FogTierSpacing * 0.5, _FogTier.w);
-                    }
-                }
+                    if (k < (int)_FogTierCount) d += _FogTier.x * Band(p.y, _FogTierY[k], _FogTier.y);
                 return d;
             }
 
-            float Wisps(float3 p)
+            // 0..1 clump mask: big regions that are foggy or clear, and billows inside them. Mostly 0.
+            float Clumps(float3 p)
             {
                 float3 q = (p + _FogWind.xyz) * _FogNoiseParams.x;
-                float n = SAMPLE_TEXTURE3D_LOD(_FogNoise, sampler_FogNoise, q, 0).r * 0.65
-                        + SAMPLE_TEXTURE3D_LOD(_FogNoise, sampler_FogNoise, q * 2.7 + 0.37, 0).r * 0.35;
-                // Mean ~1: thick billows and clear gaps rather than a uniform veil.
-                float w = smoothstep(0.32, 0.72, n) * 2.0;
-                return lerp(1.0, w, _FogNoiseParams.y);
+                float n = SAMPLE_TEXTURE3D_LOD(_FogNoise, sampler_FogNoise, q, 0).r * 0.7
+                        + SAMPLE_TEXTURE3D_LOD(_FogNoise, sampler_FogNoise, q * 2.3 + 0.37, 0).r * 0.3;
+                float lo = lerp(0.66, 0.36, _FogNoiseParams.y);
+                float c = smoothstep(lo, lo + 0.12, n);
+                float r = SAMPLE_TEXTURE3D_LOD(_FogNoise, sampler_FogNoise, (p + _FogWind.xyz * 0.3) * _FogNoiseParams.z + 0.61, 0).r;
+                float rlo = lerp(0.64, 0.34, _FogNoiseParams.w);
+                return c * smoothstep(rlo, rlo + 0.14, r);
             }
 
             float2 AirLight(float3 p)
@@ -130,7 +132,7 @@ Shader "Hidden/DitherPipeline/AbyssVolumetricFog"
                 if (t1 <= t0) return scene;
 
                 float2 pix = input.positionCS.xy;
-                float jitter = Threshold(pix + float2(23.0, 41.0));
+                float jitter = 0.5; // fixed, not per pixel: a per-pixel jitter would come back as noise
                 int steps = (int)_FogMarch.x;
                 float T = 1.0, S = 0.0;
                 [loop] for (int i = 0; i < steps; i++)
@@ -141,8 +143,10 @@ Shader "Hidden/DitherPipeline/AbyssVolumetricFog"
                     float stepLen = (t1 - t0) * (2.0 * f + 1.0 / steps) / steps;
                     float3 p = ro + rd * t;
                     float2 L = AirLight(p);
-                    float wisp = Wisps(p);
-                    float dens = Layers(p) * wisp + _FogLighting.w * smoothstep(0.35, 0.85, L.r) * saturate(wisp) * step(p.y, yHi - 150.0);
+                    float clump = Clumps(p);
+                    // Clear around the camera, fog builds with distance.
+                    float near = smoothstep(_FogNear.x, _FogNear.y, t);
+                    float dens = (Aerial(p) + clump * ClumpBase(p) + _FogLighting.w * smoothstep(0.35, 0.85, L.r) * (0.25 + 0.75 * clump) * step(p.y, _FogRimY)) * near;
                     float light = _FogLighting.x + L.g * _FogLighting.y + L.r * _FogLighting.z;
                     float a = 1.0 - exp(-dens * stepLen);
                     S += T * a * light;
@@ -150,17 +154,31 @@ Shader "Hidden/DitherPipeline/AbyssVolumetricFog"
                     if (T < 0.01) break;
                 }
 
-                float fog = saturate(1.0 - T) * _FogLook.y;
+                float fog = saturate((1.0 - T - 0.02) / 0.98) * _FogLook.y;
+                if (fog <= 0.001) return scene;
                 float fogLight = S / max(1.0 - T, 1e-4);
 
-                // Dithered coverage: this pixel shows fog or the scene, never a blend.
-                if (Threshold(pix + float2(37.0, 11.0)) >= fog) return scene;
-
+                // No extra dither: find which palette entry (row, band) the scene pixel is, move its brightness
+                // towards the fog's, and round to the nearest band. Far, foggy surfaces calm down into flat bands.
                 float bands = max(_FogRampSize.x, 1.0), rows = max(_FogRampSize.y, 1.0);
-                float n = 0.5 + (Threshold(pix) - 0.5) * _FogLook.z;
-                float k = clamp(floor(saturate(fogLight) * (bands - 1.0) + n), 0.0, bands - 1.0);
-                int2 texel = int2(k, rows - 1.0 - _FogLook.x);
-                return half4(LOAD_TEXTURE2D(_FogRamp, texel).rgb, 1.0);
+                float best = 1e9;
+                int sb = 0, sr = 0;
+                [loop] for (int r = 0; r < (int)rows; r++)
+                {
+                    [loop] for (int b = 0; b < (int)bands; b++)
+                    {
+                        float3 d = LOAD_TEXTURE2D(_FogRamp, int2(b, r)).rgb - scene.rgb;
+                        float e = dot(d, d);
+                        if (e < best) { best = e; sb = b; sr = r; }
+                    }
+                }
+                int hazeRow = (int)(rows - 1.0 - _FogLook.x);
+                bool inPalette = best < 0.003;
+                float vScene = inPalette ? sb / max(bands - 1.0, 1.0) : Luminance(scene.rgb);
+                int row = (inPalette && fog < _FogLook.z) ? sr : hazeRow;
+                float v = lerp(vScene, saturate(fogLight * _FogLook.w), fog);
+                float k = clamp(round(v * (bands - 1.0)), 0.0, bands - 1.0);
+                return half4(LOAD_TEXTURE2D(_FogRamp, int2(k, row)).rgb, 1.0);
             }
             ENDHLSL
         }

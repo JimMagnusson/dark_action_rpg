@@ -247,6 +247,8 @@ namespace DitherPipeline.World
         public bool waterfalls = true;
         [Tooltip("Waterfalls break up into spray after this drop (m) instead of falling the whole depth.")]
         public float waterfallMaxDrop = 700f;
+        [Tooltip("Dithered-alpha spray sheets at the foot of each fall. Off by default: the volumetric fog does the mist, and the sheets read as dither noise.")]
+        public bool waterfallSpray = false;
         public bool pitMist = false;
         [Tooltip("Mist sheets in the gaps between tiers (layered depth when looking down a chasm).")]
         public bool tierHaze = false;
@@ -259,7 +261,7 @@ namespace DitherPipeline.World
         [Header("Debug")]
         [Tooltip("Distance, depth and height fog on the camera. Off for now to judge draw distance; applied live in play mode.")]
         public bool fogEnabled = false;
-        [Tooltip("Raymarched volumetric fog (AbyssVolumetricFog on the camera): haze, valley fog on the tiers and light shafts. Applied live.")]
+        [Tooltip("Raymarched volumetric fog (AbyssVolumetricFog on the camera): haze, valley fog on the tiers and light shafts. Applied live; V toggles it while playing.")]
         public bool volumetricFog = true;
 
         [Header("Palette rows")]

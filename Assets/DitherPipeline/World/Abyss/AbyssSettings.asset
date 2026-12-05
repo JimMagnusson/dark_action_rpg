@@ -481,8 +481,9 @@ MonoBehaviour:
   grassMaterial: {fileID: 2100000, guid: 18100d4ce3cd7674385eba832e2349b4, type: 2}
   waterfalls: 1
   waterfallMaxDrop: 700
-  pitMist: 1
-  tierHaze: 1
+  waterfallSpray: 0
+  pitMist: 0
+  tierHaze: 0
   mistTopDepth: 160
   mistLayers: 7
   waterfallMaterial: {fileID: 2100000, guid: 336db72bf082afe4490aab9410c150fd, type: 2}

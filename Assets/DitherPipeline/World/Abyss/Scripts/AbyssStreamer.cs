@@ -219,7 +219,23 @@ namespace DitherPipeline.World
             if (_fog == null) { var cam = Camera.main; if (cam == null) return; _fog = cam.GetComponent<DitherFog>(); if (_fog == null) return; }
             if (_fog.enabled != settings.fogEnabled) _fog.enabled = settings.fogEnabled;
             if (_vfog == null) _vfog = _fog.GetComponent<AbyssVolumetricFog>();
-            if (_vfog != null && _vfog.enabled != settings.volumetricFog) _vfog.enabled = settings.volumetricFog;
+            if (_vfog == null) return;
+            // The settings checkbox wins when it changes; V flips the fog in between (the checkbox is not touched).
+            if (!_volFogSynced || settings.volumetricFog != _lastVolumetricFog) { _volFogSynced = true; _lastVolumetricFog = settings.volumetricFog; _vfog.enabled = settings.volumetricFog; ShowFogState(); }
+#if ENABLE_INPUT_SYSTEM
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            bool toggle = kb != null && kb.vKey.wasPressedThisFrame;
+#else
+            bool toggle = Input.GetKeyDown(KeyCode.V);
+#endif
+            if (toggle) { _vfog.enabled = !_vfog.enabled; ShowFogState(); }
+        }
+
+        bool _volFogSynced, _lastVolumetricFog;
+
+        void ShowFogState()
+        {
+            if (_vfog != null && _vfog.TryGetComponent<LowResCamera>(out var lr)) lr.SetInfo("Fog (V)", _vfog.enabled ? "on" : "off");
         }
 
         public void GetSpawn(out Vector3 position, out Quaternion rotation)
