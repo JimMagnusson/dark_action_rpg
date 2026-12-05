@@ -20,7 +20,7 @@ MonoBehaviour:
   verticalFade: 80
   bankScale: 300
   bankSquash: 1.5
-  puffCoverage: 0.00875
+  puffCoverage: 0.004375
   bankEdge: 0.06
   thinMist: 0.2
   floorBoost: 0.4

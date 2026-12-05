@@ -112,7 +112,7 @@ namespace DitherPipeline.World
 
         void OnBeginCamera(ScriptableRenderContext ctx, Camera cam)
         {
-            if (_mat == null) return;
+            if (_mat == null || DitherLook.Off) return; // dither look switched off (B): no mist either
             bool game = cam.cameraType == CameraType.Game && cam.gameObject == gameObject;
             bool scene = showInSceneView && cam.cameraType == CameraType.SceneView;
             if (!game && !scene) return;

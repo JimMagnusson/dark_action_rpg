@@ -132,6 +132,7 @@ Shader "DitherPipeline/RampLit"
         float4 _DitherFog;           // x = start distance, y = end distance, z = strength (DitherFog component); unset = off
         float4 _DitherHeightFog;     // x = top, y = bottom, z = strength, w = near fade distance (DitherFog height fog); unset = off
         float4 _DitherDistanceFade;  // x = start distance, y = end distance, z = dither strength left at the end (DitherDistanceFade); unset = off
+        float _DitherOff;            // 1 = dither look off (DitherToggle, B key): smooth shading between the palette bands, no dither; unset = on
 
         // Dither threshold in [0,1) at this screen pixel (in the low-res render target's pixel grid).
         // Blue noise by default; a global pattern (halftone dots, lines, Bayer) replaces it when set.
@@ -155,7 +156,7 @@ Shader "DitherPipeline/RampLit"
                 float amount = 0.8;
                 if (_DitherDistanceFade.y > _DitherDistanceFade.x)
                     amount *= lerp(1.0, _DitherDistanceFade.z, saturate((positionCS.w - _DitherDistanceFade.x) / (_DitherDistanceFade.y - _DitherDistanceFade.x)));
-                float cutoff = (_DitherAlpha > 0.5) ? lerp(_Cutoff, DitherNoise(positionCS.xy), amount) : _Cutoff;
+                float cutoff = (_DitherAlpha > 0.5 && _DitherOff < 0.5) ? lerp(_Cutoff, DitherNoise(positionCS.xy), amount) : _Cutoff;
                 clip(a - cutoff);
             }
         }
@@ -403,6 +404,15 @@ Shader "DitherPipeline/RampLit"
                 int2 texel = int2(k, rows - 1.0 - row);
                 half3 col = globalPalette ? LOAD_TEXTURE2D(_DitherPaletteTex, texel).rgb
                                           : LOAD_TEXTURE2D(_RampTex, texel).rgb;
+                if (_DitherOff > 0.5)
+                {
+                    // Dither look off: blend smoothly between the two nearest bands instead.
+                    float x = saturate(v) * (bands - 1.0);
+                    int2 t0 = int2(floor(x), texel.y), t1 = int2(min(floor(x) + 1.0, bands - 1.0), texel.y);
+                    half3 c0 = globalPalette ? LOAD_TEXTURE2D(_DitherPaletteTex, t0).rgb : LOAD_TEXTURE2D(_RampTex, t0).rgb;
+                    half3 c1 = globalPalette ? LOAD_TEXTURE2D(_DitherPaletteTex, t1).rgb : LOAD_TEXTURE2D(_RampTex, t1).rgb;
+                    col = lerp(c0, c1, frac(x));
+                }
                 return half4(col, 1.0);
             }
             ENDHLSL

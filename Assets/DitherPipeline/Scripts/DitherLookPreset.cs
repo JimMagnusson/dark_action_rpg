@@ -10,6 +10,10 @@ namespace DitherPipeline
     [CreateAssetMenu(menuName = "Dither Pipeline/Look Preset", fileName = "DitherLookPreset")]
     public class DitherLookPreset : ScriptableObject
     {
+        [Header("Dither look")]
+        [Tooltip("Start with the dither look on. B toggles it in Play mode (off = smooth shading, full resolution, no mist).")]
+        public bool ditherEnabled = true;
+
         [Header("Resolution")]
         [Tooltip("Internal render height in pixels.")]
         [Range(90, 1080)] public int internalHeight = 1080;

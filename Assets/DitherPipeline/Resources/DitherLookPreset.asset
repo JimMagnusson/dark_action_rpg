@@ -12,6 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5d1c7e3a9b2f4e6a8c0d1e2f3a4b5c6d, type: 3}
   m_Name: DitherLookPreset
   m_EditorClassIdentifier: Assembly-CSharp::DitherPipeline.DitherLookPreset
+  ditherEnabled: 1
   internalHeight: 1080
   grainSize: 1
   palette: Vermis (default)

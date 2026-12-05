@@ -64,6 +64,9 @@ namespace DitherPipeline.Editor
                 Debug.Log($"[Abyss] 3D mist shots in {sw.ElapsedMilliseconds} ms");
                 if (vfog != null) vfog.enabled = false;
                 Shots("off");
+                DitherLook.Off = true;
+                Shots("ditheroff");
+                DitherLook.Off = false;
 
                 AbyssStreamer.ClearEditorPreview();
                 settings.tierHaze = true;

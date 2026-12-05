@@ -13,6 +13,7 @@ namespace DitherPipeline
     ///
     /// Runtime keys:  ] or =  next resolution preset   [ or -  previous preset
     ///                G  cycle dither grain size (1-4 px)   P / Shift+P  palette (PaletteSwitcher)
+    ///                B  dither look on / off (off = smooth shading at full resolution, no mist)
     ///                T  choppy / smooth animation   0  back to the standard preset (DitherLookPreset)   H  toggle the label
     /// </summary>
     [RequireComponent(typeof(Camera))]
@@ -55,12 +56,14 @@ namespace DitherPipeline
         int _startHeight;
         float _labelTimer;
         int _lastScreenW, _lastScreenH, _lastHeight;
+        bool _lastOff;
 
         void OnEnable()
         {
             _cam = GetComponent<Camera>();
             var p = ActivePreset;
             if (p != null) { internalHeight = p.internalHeight; grainSize = p.grainSize; }
+            DitherLook.Off = p != null && !p.ditherEnabled;
             _startHeight = internalHeight;
             _startGrain = grainSize;
             CreatePresenter();
@@ -80,11 +83,19 @@ namespace DitherPipeline
             var p = ActivePreset;
             internalHeight = p != null ? p.internalHeight : _startHeight;
             grainSize = p != null ? p.grainSize : _startGrain;
+            DitherLook.Off = p != null && !p.ditherEnabled;
             if (p != null)
             {
                 if (TryGetComponent<PaletteSwitcher>(out var ps)) ps.ApplyPreset(p);
                 p.ApplyAnimation();
             }
+            ShowLabel();
+        }
+
+        /// <summary>Switches the whole dither look off or back on (B).</summary>
+        public void ToggleDither()
+        {
+            DitherLook.Off = !DitherLook.Off;
             ShowLabel();
         }
 
@@ -104,6 +115,7 @@ namespace DitherPipeline
 
         void OnDisable()
         {
+            DitherLook.Off = false;
             Shader.SetGlobalFloat(GrainScaleId, 1f);
             if (_cam != null) _cam.targetTexture = null;
             if (_rt != null) { _rt.Release(); Destroy(_rt); _rt = null; }
@@ -121,6 +133,7 @@ namespace DitherPipeline
                 if (kb.gKey.wasPressedThisFrame) grainSize = grainSize % 4 + 1;
                 if (kb.digit0Key.wasPressedThisFrame) ResetToPreset();
                 if (kb.hKey.wasPressedThisFrame) { showLabel = !showLabel; ShowLabel(); }
+                if (kb.bKey.wasPressedThisFrame) ToggleDither();
             }
 #else
             if (Input.GetKeyDown(KeyCode.RightBracket) || Input.GetKeyDown(KeyCode.Equals)) StepPreset(+1);
@@ -128,6 +141,7 @@ namespace DitherPipeline
             if (Input.GetKeyDown(KeyCode.G)) grainSize = grainSize % 4 + 1;
             if (Input.GetKeyDown(KeyCode.Alpha0)) ResetToPreset();
             if (Input.GetKeyDown(KeyCode.H)) { showLabel = !showLabel; ShowLabel(); }
+            if (Input.GetKeyDown(KeyCode.B)) ToggleDither();
 #endif
             if (grainSize != _lastGrain) { ApplyGrain(); ShowLabel(); }
             if (_labelTimer > 0f) _labelTimer -= Time.unscaledDeltaTime;
@@ -137,7 +151,7 @@ namespace DitherPipeline
 
         void LateUpdate()
         {
-            if (Screen.width != _lastScreenW || Screen.height != _lastScreenH || internalHeight != _lastHeight)
+            if (Screen.width != _lastScreenW || Screen.height != _lastScreenH || internalHeight != _lastHeight || DitherLook.Off != _lastOff)
             {
                 Rebuild();
                 ShowLabel();
@@ -164,9 +178,9 @@ namespace DitherPipeline
             _labelTimer = labelSeconds;
             if (_label == null || _rt == null) return;
             var sb = new System.Text.StringBuilder();
-            sb.Append($"Internal res: {_rt.width} x {_rt.height}    Grain: {grainSize} px");
+            sb.Append(DitherLook.Off ? $"DITHER OFF (B)    Res: {_rt.width} x {_rt.height}" : $"Internal res: {_rt.width} x {_rt.height}    Grain: {grainSize} px");
             foreach (var kv in _info) sb.Append($"    {kv.Key}: {kv.Value}");
-            sb.Append("\n[ / ] resolution    G grain    P / Shift+P palette    N / Shift+N pattern    T choppy anim    0 standard preset    H hide");
+            sb.Append("\n[ / ] resolution    G grain    P / Shift+P palette    N / Shift+N pattern    B dither on/off    T choppy anim    0 standard preset    H hide");
             _label.text = sb.ToString();
         }
 
@@ -175,8 +189,10 @@ namespace DitherPipeline
             _lastScreenW = Screen.width;
             _lastScreenH = Screen.height;
             _lastHeight = internalHeight;
+            _lastOff = DitherLook.Off;
 
-            int h = Mathf.Max(16, internalHeight);
+            // Dither look off: render at full screen resolution.
+            int h = DitherLook.Off ? Mathf.Max(16, Screen.height) : Mathf.Max(16, internalHeight);
             int w = Mathf.Max(16, Mathf.RoundToInt(h * (float)Screen.width / Mathf.Max(1, Screen.height)));
 
             _cam.targetTexture = null;

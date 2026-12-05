@@ -307,6 +307,14 @@ PrefabInstance:
       value: Player
       objectReference: {fileID: 0}
     - target: {fileID: 570126817560814762, guid: 74aa9d7980966ff4b9f0fc9326a06b58, type: 3}
+      propertyPath: runSpeed
+      value: 9
+      objectReference: {fileID: 0}
+    - target: {fileID: 570126817560814762, guid: 74aa9d7980966ff4b9f0fc9326a06b58, type: 3}
+      propertyPath: walkSpeed
+      value: 3.2
+      objectReference: {fileID: 0}
+    - target: {fileID: 570126817560814762, guid: 74aa9d7980966ff4b9f0fc9326a06b58, type: 3}
       propertyPath: cameraTransform
       value: 
       objectReference: {fileID: 2048409352}
@@ -393,6 +401,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1221148305}
   - component: {fileID: 1221148304}
+  - component: {fileID: 1221148306}
   m_Layer: 0
   m_Name: Moonlight
   m_TagString: Untagged
@@ -480,6 +489,35 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1221148306
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1221148303}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
+  m_UsePipelineSettings: 1
+  m_AdditionalLightsShadowResolutionTier: 2
+  m_CustomShadowLayers: 0
+  m_LightCookieSize: {x: 1, y: 1}
+  m_LightCookieOffset: {x: 0, y: 0}
+  m_SoftShadowQuality: 0
+  m_RenderingLayersMask:
+    serializedVersion: 0
+    m_Bits: 1
+  m_ShadowRenderingLayersMask:
+    serializedVersion: 0
+    m_Bits: 1
+  m_Version: 4
+  m_LightLayerMask: 1
+  m_ShadowLayerMask: 1
+  m_RenderingLayers: 1
+  m_ShadowRenderingLayers: 1
 --- !u!1 &2048409351
 GameObject:
   m_ObjectHideFlags: 0
@@ -609,6 +647,15 @@ MonoBehaviour:
   start: 9
   end: 40
   strength: 0.85
+  depthProfile: 0
+  surfaceY: 0
+  deepY: -300
+  deepStart: 10
+  deepEnd: 90
+  heightFogStrength: 0
+  heightFogTop: 0
+  heightFogBottom: -300
+  heightFogNear: 25
 --- !u!114 &2048409356
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -621,6 +668,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 76b668f854d27e441a70a608ad5c2e22, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DitherPipeline.LowResCamera
+  usePreset: 1
+  preset: {fileID: 0}
   internalHeight: 360
   presets: 78000000b4000000f00000000e010000400100006801000090010000e00100001c020000d002000038040000
   grainSize: 1
