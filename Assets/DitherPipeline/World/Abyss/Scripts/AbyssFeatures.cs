@@ -408,10 +408,17 @@ namespace DitherPipeline.World
         public void Dispose()
         {
             if (_preview) return; // preview objects keep their meshes and materials until the preview is cleared
-            foreach (var m in _meshes) if (m != null) Object.Destroy(m);
-            foreach (var m in _waterMats) if (m != null) Object.Destroy(m);
-            foreach (var m in _mistMats) if (m != null) Object.Destroy(m);
-            if (Root != null) Object.Destroy(Root.gameObject);
+            foreach (var m in _meshes) Kill(m);
+            foreach (var m in _waterMats) Kill(m);
+            foreach (var m in _mistMats) Kill(m);
+            if (Root != null) Kill(Root.gameObject);
+        }
+
+        // Object.Destroy does nothing outside play mode (it only logs an error): edit-mode teardown needs DestroyImmediate.
+        static void Kill(Object o)
+        {
+            if (o == null) return;
+            if (Application.isPlaying) Object.Destroy(o); else Object.DestroyImmediate(o);
         }
     }
 }

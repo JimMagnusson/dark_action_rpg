@@ -259,6 +259,8 @@ namespace DitherPipeline.World
         [Header("Debug")]
         [Tooltip("Distance, depth and height fog on the camera. Off for now to judge draw distance; applied live in play mode.")]
         public bool fogEnabled = false;
+        [Tooltip("Raymarched volumetric fog (AbyssVolumetricFog on the camera): haze, valley fog on the tiers and light shafts. Applied live.")]
+        public bool volumetricFog = true;
 
         [Header("Palette rows")]
         public int paletteRows = 16;

@@ -245,6 +245,9 @@ namespace DitherPipeline.Editor
             var fog = camGo.AddComponent<DitherFog>();
             ConfigureFog(fog, settings);
             fog.enabled = settings.fogEnabled;
+            var vfog = camGo.AddComponent<AbyssVolumetricFog>();
+            vfog.shader = Shader.Find("Hidden/DitherPipeline/AbyssVolumetricFog");
+            vfog.enabled = settings.volumetricFog;
             var tpc = camGo.AddComponent<ThirdPersonCamera>();
             tpc.target = player.transform;
             camGo.transform.position = spawnPos + Vector3.up * 2.4f + spawnRot * Vector3.back * 4.5f;
@@ -400,10 +403,11 @@ namespace DitherPipeline.Editor
                     sw.Restart();
                     var root = streamer.BuildEditorPreview(at);
                     var filters = root.GetComponentsInChildren<MeshFilter>();
-                    long tris = filters.Where(f => f.sharedMesh != null && f.name.StartsWith("Chunk")).Sum(f => (long)f.sharedMesh.triangles.Length / 3);
+                    long tris = filters.Where(f => f.sharedMesh != null && f.name.StartsWith("Chunk")).Sum(f => (long)f.sharedMesh.GetIndexCount(0) / 3);
                     var byLayer = root.GetComponentsInChildren<MeshRenderer>().Where(r => r.transform.parent != null && r.transform.parent.name == "Scatter")
                         .GroupBy(r => r.name).Select(g => $"{g.Key} {g.Count()}");
                     Debug.Log($"[Abyss] Preview {label}: {sw.ElapsedMilliseconds} ms, {tris} terrain triangles, scatter: {string.Join(", ", byLayer)}");
+                    Debug.Log($"[Abyss] Memory after preview {label}: {UnityEngine.Profiling.Profiler.GetAllocatedMemoryForGraphicsDriver() / 1048576} MB graphics, {UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / 1048576} MB total, {Resources.FindObjectsOfTypeAll<Mesh>().Length} meshes, {Resources.FindObjectsOfTypeAll<Material>().Length} materials");
                     return root;
                 }
 

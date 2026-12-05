@@ -488,6 +488,7 @@ MonoBehaviour:
   waterfallMaterial: {fileID: 2100000, guid: 336db72bf082afe4490aab9410c150fd, type: 2}
   mistMaterial: {fileID: 2100000, guid: 29b87b1d4897ca145b3c4df0f7595be8, type: 2}
   fogEnabled: 0
+  volumetricFog: 1
   paletteRows: 16
   groundRow: 9
   forestFloorRow: 1

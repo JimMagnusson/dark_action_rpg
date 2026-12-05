@@ -211,12 +211,15 @@ namespace DitherPipeline.World
         /// <summary>Spawn: on the rim where the spiral path starts, looking across the pit.</summary>
         float4 _spawnClear;
         DitherFog _fog;
+        AbyssVolumetricFog _vfog;
 
         /// <summary>Applies AbyssSettings.fogEnabled to the camera's DitherFog (live toggle while playing).</summary>
         void SyncFog()
         {
             if (_fog == null) { var cam = Camera.main; if (cam == null) return; _fog = cam.GetComponent<DitherFog>(); if (_fog == null) return; }
             if (_fog.enabled != settings.fogEnabled) _fog.enabled = settings.fogEnabled;
+            if (_vfog == null) _vfog = _fog.GetComponent<AbyssVolumetricFog>();
+            if (_vfog != null && _vfog.enabled != settings.volumetricFog) _vfog.enabled = settings.volumetricFog;
         }
 
         public void GetSpawn(out Vector3 position, out Quaternion rotation)
@@ -556,6 +559,8 @@ namespace DitherPipeline.World
                     chunk.bakeHandle = new BakeColliderJob { meshId = mesh.GetEntityId() }.Schedule();
                     chunk.baking = true;
                 }
+                // Chunks without a collider never read their mesh back: drop the CPU copy (about half the mesh memory).
+                else if (!_preview && Application.isPlaying) mesh.UploadMeshData(true);
             }
             if (b.waterVertices.Length > 0 && settings.waterMaterial != null)
             {
@@ -675,6 +680,8 @@ namespace DitherPipeline.World
             else { GetSpawn(out c, out _); }
             BuildImmediate(c, settings.rootLevel);
             var root = _root.gameObject;
+            // Grass buffers are GPU memory the preview cannot draw anyway (grass is drawn by the play-mode renderer).
+            foreach (var ch in _chunks.Values) { ch.grass?.Release(); ch.grass = null; ch.grassCount = 0; }
             _chunks.Clear();
             _exposure?.Dispose();
             _exposure = null;
@@ -726,9 +733,13 @@ namespace DitherPipeline.World
                         var meshes = new HashSet<Mesh>();
                         foreach (var f in root.GetComponentsInChildren<MeshFilter>(true)) if (f.sharedMesh != null) meshes.Add(f.sharedMesh);
                         foreach (var c in root.GetComponentsInChildren<MeshCollider>(true)) if (c.sharedMesh != null) meshes.Add(c.sharedMesh);
+                        var mats = new HashSet<Material>();
+                        foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+                            foreach (var m in r.sharedMaterials) if (m != null && m.name.EndsWith("(runtime)")) mats.Add(m);
                         DestroyObj(root);
 #if UNITY_EDITOR
                         foreach (var m in meshes) if (m != null && !UnityEditor.AssetDatabase.Contains(m)) DestroyObj(m);
+                        foreach (var m in mats) if (m != null && !UnityEditor.AssetDatabase.Contains(m)) DestroyObj(m);
 #endif
                     }
             }
