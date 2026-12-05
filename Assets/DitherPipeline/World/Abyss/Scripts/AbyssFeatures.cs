@@ -89,20 +89,25 @@ namespace DitherPipeline.World
                 float3 d3 = new float3(dir.x, 0f, dir.y);
                 float3 across = new float3(-dir.y, 0f, dir.x);
 
-                // The fall line: over the lip, out in front of the wall and the path, down to the floor or lake.
+                // The fall line: over the lip, out in front of the wall (and the path, if any), down to the floor or lake,
+                // or until it has dropped waterfallMaxDrop and breaks up into spray.
                 var pts = new List<float3> { d3 * (col.pitR0 + 10f) + new float3(0, topY, 0), d3 * (col.pitR0 + 1f) + new float3(0, topY - 0.3f, 0) };
                 float fallR = col.pitR0 - 3f;
                 float y = topY - 2f;
                 float bottom = p.pitFloorY;
-                for (int guard = 0; guard < 600; guard++, y -= 3f)
+                bool landed = false;
+                float clear = (p.spiral != 0 ? p.spiralWidth : 0f) + 4f;
+                for (int guard = 0; guard < 2000; guard++, y -= 3f)
                 {
+                    if (topY - y > s.waterfallMaxDrop) { bottom = y + 3f; break; }
                     float wallR = AbyssField.PitRadius(p, col, y);
-                    fallR = Mathf.Min(fallR, wallR - p.spiralWidth - 4f);
+                    fallR = Mathf.Min(fallR, wallR - clear);
                     var c = AbyssField.Column(p, dir * fallR);
                     float floor = Mathf.Max(c.floorY, p.lakeY);
                     if (y <= floor)
                     {
                         bottom = floor;
+                        landed = true;
                         pts.Add(d3 * fallR + new float3(0, floor - 1f, 0));
                         break;
                     }
@@ -116,10 +121,13 @@ namespace DitherPipeline.World
 
                 if (spray != null)
                 {
-                    var foot = pts[pts.Count - 1];
-                    var disc = Disc(foot + new float3(0, 2.5f, 0), width * 2.2f, 24, 0.08f);
-                    _meshes.Add(disc);
-                    AddRenderer(root, "Spray", disc, spray);
+                    if (landed)
+                    {
+                        var foot = pts[pts.Count - 1];
+                        var disc = Disc(foot + new float3(0, 2.5f, 0), width * 2.2f, 24, 0.08f);
+                        _meshes.Add(disc);
+                        AddRenderer(root, "Spray", disc, spray);
+                    }
                     // A second, wider sheet of spray in front of the fall.
                     var sprayPts = new List<float3>();
                     for (int i = 2; i < pts.Count; i += 2) sprayPts.Add(pts[i] - d3 * 2.5f);

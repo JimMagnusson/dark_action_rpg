@@ -106,6 +106,8 @@ namespace DitherPipeline.World
         bool _initialized, _preview, _dirty, _changed, _retireDirty, _scatterDirty;
         Vector3 _lastCentre = new Vector3(1e9f, 0, 0);
         Vector3 _lastScatterCentre;
+        Vector3 _prevCentre, _velocity;
+        bool _hasPrevCentre;
         float _colliderTimer;
 
         // Scatter: the LOD instanced renderer and the shared collider pool, fed with an in-memory WorldGenSettings.
@@ -244,8 +246,17 @@ namespace DitherPipeline.World
             if (!_initialized || _preview) return;
             SyncFog();
             Vector3 centre = player != null ? player.position : Vector3.zero;
-            if ((centre - _lastCentre).sqrMagnitude > 4f) { _dirty = true; _lastCentre = centre; }
-            if (_dirty) { ComputeDesired(centre); _dirty = false; }
+            // Stream ahead of the player along their velocity (a fall at 50+ m/s outruns a centred octree).
+            if (_hasPrevCentre && Time.deltaTime > 0f)
+            {
+                Vector3 v = (centre - _prevCentre) / Time.deltaTime;
+                _velocity = v.sqrMagnitude < 200f * 200f ? Vector3.Lerp(_velocity, v, 0.2f) : Vector3.zero; // teleports reset it
+            }
+            _prevCentre = centre;
+            _hasPrevCentre = true;
+            Vector3 lead = centre + Vector3.ClampMagnitude(_velocity * settings.streamLeadSeconds, settings.streamLeadMax);
+            if ((lead - _lastCentre).sqrMagnitude > 4f) { _dirty = true; _lastCentre = lead; }
+            if (_dirty) { ComputeDesired(lead); _dirty = false; }
             ScheduleMissing();
             CompleteBuilds(settings.maxAppliesPerFrame);
             CompleteBakes();
@@ -308,8 +319,11 @@ namespace DitherPipeline.World
             int R = settings.rootLevel;
             float rootSize = ChunkSize(R);
             int half = Mathf.CeilToInt(settings.WorldHalfExtent / rootSize);
+            // Root layers from below the pit floor up to the highest terrain.
+            int yLo = Mathf.FloorToInt((settings.pitFloorY - settings.floorNoise - 64f) / rootSize);
+            int yHi = Mathf.FloorToInt((settings.maxHeight + 32f) / rootSize);
             for (int z = -half; z < half; z++)
-                for (int y = -1; y <= 0; y++)
+                for (int y = yLo; y <= yHi; y++)
                     for (int x = -half; x < half; x++)
                         Collect(R, new int3(x, y, z), centre);
             // Nearest and finest first.

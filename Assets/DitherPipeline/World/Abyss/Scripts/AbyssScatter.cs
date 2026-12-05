@@ -254,9 +254,9 @@ namespace DitherPipeline.World
             if (q.y < L.minY || q.y > L.maxY) return false;
 
             var col = AbyssField.Column(p, q.xz);
-            if (L.region == (int)AbyssRegion.OutsidePit && col.r < col.pitR0) return false;
-            if (L.region == (int)AbyssRegion.InsidePit && col.r > col.pitR0 + 5f) return false;
-            if (L.avoidWater != 0 && q.y < col.waterY + 0.6f) return false;
+            if (L.region == (int)AbyssRegion.OutsidePit && (col.r < col.pitR0 || q.y < p.rimY - 20f)) return false;
+            if (L.region == (int)AbyssRegion.InsidePit && col.r > col.pitR0 + 5f && q.y > p.rimY - 20f) return false;
+            if (L.avoidWater != 0 && q.y < col.waterY + 0.6f && q.y > col.waterY - 25f) return false; // rivers over the bell are not water far below them
 
             float sky = exposure.Sample(q + n * (exposure.cell * 0.6f));
             if (sky < L.minExposure || sky > L.maxExposure) return false;

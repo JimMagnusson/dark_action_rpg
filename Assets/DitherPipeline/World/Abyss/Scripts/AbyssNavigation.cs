@@ -138,5 +138,39 @@ namespace DitherPipeline.World
         }
 
         static void Note(ref Report r, Vector3 p) { if (r.problems.Count < 12) r.problems.Add(p); }
+
+        /// <summary>
+        /// A ledge top to stand on, roughly depthBelowRim under the rim: tries angles around the pit (from
+        /// startAngle), steps in from the wall to where a ledge would jut out, and needs ground within
+        /// 1.5 ledge spacings below with 2.4 m of headroom. outward points from the pit's axis to the wall.
+        /// </summary>
+        public static bool FindLedge(in AbyssParams p, float depthBelowRim, float startAngle, out Vector3 position, out Vector3 outward)
+        {
+            float startY = p.rimY - depthBelowRim;
+            float minY = startY - p.ledgeSpacing * 1.5f;
+            for (int k = 0; k < 128; k++)
+            {
+                float a = startAngle + k * (Mathf.PI * 2f / 128f);
+                float2 dir = new float2(Mathf.Cos(a), Mathf.Sin(a));
+                var col = AbyssField.Column(p, dir * p.pitRadius);
+                for (float inset = 5f; inset <= 11f; inset += 3f)
+                {
+                    float2 xz = dir * (AbyssField.WallRadius(p, col, startY) - inset);
+                    float y = AbyssField.SurfaceY(p, xz, startY, minY);
+                    if (y >= startY - 0.01f || y <= minY + 0.01f) continue;
+                    var c = AbyssField.Column(p, xz);
+                    bool clear = true;
+                    for (float h = 0.6f; h <= 2.4f && clear; h += 0.6f)
+                        if (AbyssField.Density(p, c, new float3(xz.x, y + h, xz.y)) > 0f) clear = false;
+                    if (!clear) continue;
+                    position = new Vector3(xz.x, y, xz.y);
+                    outward = new Vector3(dir.x, 0f, dir.y);
+                    return true;
+                }
+            }
+            position = default;
+            outward = Vector3.forward;
+            return false;
+        }
     }
 }

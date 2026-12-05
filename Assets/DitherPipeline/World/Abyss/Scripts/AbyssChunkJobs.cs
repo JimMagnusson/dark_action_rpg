@@ -45,8 +45,7 @@ namespace DitherPipeline.World
             {
                 var c = columns[i];
                 float lo = c.h, hi = c.h;
-                if (c.r < c.pitR0 + 45f) { lo = min(lo, c.floorY); hi = max(hi, p.rimY + 6f); }
-                if (c.pillarRadius > 0f && c.pillarDist < c.pillarRadius * 1.4f + 12f) hi = max(hi, c.pillarTop);
+                if (c.r < max(c.pitR0, c.bellR0) + 45f) { lo = min(lo, c.floorY); hi = max(hi, p.rimY + 6f); }
                 if (c.waterY > AbyssField.NoWater + 1f) { lo = min(lo, c.waterY); hi = max(hi, c.waterY); }
                 if (hi + margin >= minY && lo - margin <= maxY) hit = 1;
             }
@@ -320,7 +319,7 @@ namespace DitherPipeline.World
         {
             float3 w = s.min + local;
             var c = ColumnAt(local);
-            if (c.river > 0.4f && w.y < c.waterY + 0.8f) return s.stoneRow;
+            if (c.river > 0.4f && w.y < c.waterY + 0.8f && w.y > c.waterY - 25f) return s.stoneRow;
             if (n.y > 0.72f)
             {
                 if (w.y > p.rimY + 300f) return s.snowRow;

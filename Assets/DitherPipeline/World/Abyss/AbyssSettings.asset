@@ -16,7 +16,7 @@ MonoBehaviour:
   pitRadius: 540
   pitShapeAmp: 0.18
   rimY: 8
-  pitFloorY: -560
+  pitFloorY: -5000
   floorNoise: 20
   talus: 30
   lakeLevelAboveFloor: -3
@@ -25,9 +25,25 @@ MonoBehaviour:
   ledgeVariation: 7
   undercut: 7
   sheerLedgeFraction: 0.45
+  bellRadius: 1500
+  bellThroat: 120
+  bellFlare: 350
+  tierCount: 2
+  tierFirstDepth: 550
+  tierSpacing: 450
+  tierHills: 22
+  tierThickness: {x: 30, y: 70}
+  wellRadius: 380
+  wellShift: 220
+  chasmFrequency: 0.0022
+  chasmWidth: 90
+  chasmCoverage: 0.6
+  holeFrequency: 0.0012
+  holeCoverage: 0.35
   wallNoiseAmp: 7
   wallNoiseScale: 0.03
   wallNoiseStretch: 2.4
+  spiralPath: 0
   spiralPitch: 340
   spiralWidth: 7
   spiralThickness: 5
@@ -52,11 +68,26 @@ MonoBehaviour:
   canyonSlope: 0.07
   riverWidth: 14
   riverDepth: 3
-  pillarCell: 140
+  wallFeatures: 1
+  reliefCell: {x: 150, y: 500}
+  reliefChance: 0.6
+  bayShare: 0.4
+  buttressDepth: 60
+  bayDepth: 40
+  shelfCell: {x: 230, y: 170}
+  shelfChance: 0.4
+  shelfAlong: {x: 45, y: 135}
+  shelfOut: {x: 35, y: 130}
+  shelfThickness: {x: 20, y: 55}
+  spireChance: 0.3
+  spireRadius: {x: 8, y: 22}
+  spireHeight: {x: 30, y: 110}
+  wallPillars: 1
+  pillarCell: {x: 420, y: 900}
   pillarChance: 0.45
-  pillarRadiusMin: 12
-  pillarRadiusMax: 30
-  pillarTopDepth: {x: 0.06, y: 0.6}
+  pillarRadius: {x: 16, y: 40}
+  pillarGap: {x: 15, y: 55}
+  pillarLength: {x: 220, y: 650}
   baseChunkSize: 32
   cellsPerChunk: 32
   rootLevel: 5
@@ -64,7 +95,10 @@ MonoBehaviour:
   colliderMaxLevel: 1
   maxConcurrentJobs: 24
   maxAppliesPerFrame: 6
+  streamLeadSeconds: 1.5
+  streamLeadMax: 120
   exposureCell: 16
+  exposureMaxDepth: 1200
   exposureRays: 24
   exposureMin: 0.35
   scatterLods: 1
@@ -123,7 +157,7 @@ MonoBehaviour:
     maxNormalY: 1
     minExposure: 0.45
     maxExposure: 1
-    minY: -52
+    minY: -100000
     maxY: 10000
     region: 0
     avoidWater: 1
@@ -325,6 +359,7 @@ MonoBehaviour:
   grassMinExposure: 0.35
   grassMaterial: {fileID: 2100000, guid: 18100d4ce3cd7674385eba832e2349b4, type: 2}
   waterfalls: 1
+  waterfallMaxDrop: 700
   pitMist: 0
   mistTopDepth: 160
   mistLayers: 7

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DitherPipeline.World;
@@ -235,7 +236,7 @@ namespace DitherPipeline.Editor
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = camGo.AddComponent<Camera>();
             cam.nearClipPlane = 0.05f;
-            cam.farClipPlane = 4000f;
+            cam.farClipPlane = 7000f; // the floor of a 5 km shaft from the rim
             cam.clearFlags = CameraClearFlags.SolidColor;
             ColorUtility.TryParseHtmlString(DitherTextureGenerator.DefaultSky, out var sky);
             cam.backgroundColor = sky;
@@ -276,12 +277,14 @@ namespace DitherPipeline.Editor
             fog.strength = 0.8f;
             fog.depthProfile = true;
             fog.surfaceY = s.rimY;
-            fog.deepY = s.pitFloorY + 30f;
+            // The deep fog is reached a few hundred metres down and then holds, however deep the pit is.
+            float deep = Mathf.Max(s.pitFloorY + 30f, s.rimY - 600f);
+            fog.deepY = deep;
             fog.deepStart = 12f;
             fog.deepEnd = 170f;
             fog.heightFogStrength = 0.5f;
             fog.heightFogTop = s.rimY - 10f;
-            fog.heightFogBottom = s.pitFloorY + 40f;
+            fog.heightFogBottom = deep + 10f;
             fog.heightFogNear = 60f;
         }
 
@@ -310,15 +313,72 @@ namespace DitherPipeline.Editor
                 Save("abyss_top", AbyssMapRenderer.Render(settings, AbyssMapMode.TopDown, 1024, 1024, 2048f));
                 Save("abyss_top_pit", AbyssMapRenderer.Render(settings, AbyssMapMode.TopDown, 768, 768, settings.pitRadius * 1.35f));
                 Save("abyss_section_0", AbyssMapRenderer.Render(settings, AbyssMapMode.CrossSection, 1600, 500, 2000f, 0f, yLo, yHi, exposure));
-                Save("abyss_section_pit", AbyssMapRenderer.Render(settings, AbyssMapMode.CrossSection, 1200, 800, settings.pitRadius * 1.25f, settings.spiralStartAngle + 30f, yLo, settings.rimY + 60f, exposure));
+                Save("abyss_section_pit", AbyssMapRenderer.Render(settings, AbyssMapMode.CrossSection, 700, Mathf.Clamp(Mathf.RoundToInt(700f * (settings.rimY + 60f - yLo) / (Mathf.Max(settings.pitRadius, settings.bellRadius) * 2.3f)), 400, 2400), Mathf.Max(settings.pitRadius, settings.bellRadius) * 1.15f, settings.spiralStartAngle + 30f, yLo, settings.rimY + 60f, exposure));
+                Save("abyss_section_pit_top", AbyssMapRenderer.Render(settings, AbyssMapMode.CrossSection, 1600, 640, Mathf.Max(settings.pitRadius, settings.bellRadius) * 1.15f, settings.spiralStartAngle + 30f, settings.rimY - 1600f, settings.rimY + 60f, exposure));
+                // Horizontal slices through the shaft: rock dark, air light. Wall features show as shapes off the wall.
+                {
+                    var pp = settings.BuildParams();
+                    int res = 400;
+                    float ext = Mathf.Max(settings.pitRadius, settings.bellRadius) * 1.15f;
+                    foreach (int depth in new[] { 120, 300, 800, 1500 })
+                    {
+                        float y = settings.rimY - depth;
+                        var tex = new Texture2D(res, res, TextureFormat.RGB24, false);
+                        var px = new Color32[res * res];
+                        for (int j = 0; j < res; j++)
+                            for (int i = 0; i < res; i++)
+                            {
+                                float2 xz = new float2((i + 0.5f) / res * 2f - 1f, (j + 0.5f) / res * 2f - 1f) * ext;
+                                var col = AbyssField.Column(pp, xz);
+                                bool rock = AbyssField.Density(pp, col, new float3(xz.x, y, xz.y)) > 0f;
+                                bool ring = Mathf.Abs(col.r - col.pitR0) < ext / res * 1.2f || Mathf.Abs(col.r - col.bellR0) < ext / res * 1.2f;
+                                px[j * res + i] = ring ? new Color32(220, 140, 40, 255) : rock ? new Color32(60, 55, 50, 255) : new Color32(205, 214, 224, 255);
+                            }
+                        tex.SetPixels32(px);
+                        tex.Apply();
+                        Save($"abyss_slice_{depth}", tex);
+                    }
+                    // Tier plans: floor green (darker where hills are low), openings light, wall rock dark.
+                    for (int k = 0; k < pp.tierCount; k++)
+                    {
+                        var tex = new Texture2D(res, res, TextureFormat.RGB24, false);
+                        var px = new Color32[res * res];
+                        for (int j = 0; j < res; j++)
+                            for (int i = 0; i < res; i++)
+                            {
+                                float2 xz = new float2((i + 0.5f) / res * 2f - 1f, (j + 0.5f) / res * 2f - 1f) * ext;
+                                var col = AbyssField.Column(pp, xz);
+                                float ty = AbyssTiers.TierY(pp, k);
+                                Color32 c;
+                                if (col.r > AbyssField.WallRadius(pp, col, ty)) c = new Color32(60, 55, 50, 255);
+                                else if (AbyssTiers.Edge(pp, k, xz) > 0f)
+                                {
+                                    float h = Mathf.InverseLerp(ty - pp.tierHills, ty + pp.tierHills, AbyssTiers.TopY(pp, k, xz));
+                                    c = Color32.Lerp(new Color32(50, 85, 40, 255), new Color32(130, 160, 80, 255), h);
+                                }
+                                else c = new Color32(205, 214, 224, 255);
+                                px[j * res + i] = c;
+                            }
+                        tex.SetPixels32(px);
+                        tex.Apply();
+                        Save($"abyss_tier_{k}", tex);
+                    }
+                }
                 Debug.Log($"[Abyss] Maps: {sw.ElapsedMilliseconds} ms");
                 exposure.Dispose();
 
-                // Phase 7: is the way down really walkable?
-                sw.Restart();
-                var route = AbyssRoute.Validate(p);
-                Debug.Log($"[Abyss] Spiral route {route} ({sw.ElapsedMilliseconds} ms)");
-                foreach (var prob in route.problems) Debug.Log($"[Abyss]   route problem near {prob}");
+                // With the spiral path on: is the way down really walkable?
+                var route = new AbyssRoute.Report { reachedFloor = true, problems = new List<Vector3>() };
+                if (settings.spiralPath)
+                {
+                    sw.Restart();
+                    route = AbyssRoute.Validate(p);
+                    Debug.Log($"[Abyss] Spiral route {route} ({sw.ElapsedMilliseconds} ms)");
+                    foreach (var prob in route.problems) Debug.Log($"[Abyss]   route problem near {prob}");
+                }
+                else Debug.Log("[Abyss] Spiral path off: the way down is climbing.");
+                for (int depth = 300; depth <= 4500; depth += 1400)
+                    Debug.Log(AbyssRoute.FindLedge(p, depth, 0f, out var lp, out _) ? $"[Abyss] Ledge near {depth} m down at {lp}" : $"[Abyss] No ledge found near {depth} m down");
 
                 var outlets = AbyssFeatures.FindOutlets(p);
                 Debug.Log($"[Abyss] River outlets (waterfalls): {outlets.Count} " + string.Join(", ", outlets.Select(o => $"{o.angle * Mathf.Rad2Deg:0}° {o.width:0}m")));
@@ -357,7 +417,10 @@ namespace DitherPipeline.Editor
                 Preview(spawn, "at spawn");
                 Vector3 fwd = rot * Vector3.forward;
                 Shot("view_spawn", spawn + Vector3.up * 2.2f - fwd * 4.5f, spawn + Vector3.up * 1.5f + fwd * 10f);
-                Shot("view_rim_into_pit", spawn + Vector3.up * 3f, new Vector3(0f, settings.pitFloorY * 0.5f, 0f));
+                // From the lip itself (the spawn sits back from the edge), looking down the shaft past the far wall.
+                Vector3 rimOut = new Vector3(spawn.x, 0f, spawn.z).normalized;
+                Vector3 rimLip = spawn - rimOut * 24f + Vector3.up * 4f;
+                Shot("view_rim_into_pit", rimLip, new Vector3(0f, spawn.y - 500f, 0f) - rimOut * 60f);
                 Shot("view_across_pit", spawn + Vector3.up * 3f, new Vector3(-spawn.x, 0f, -spawn.z));
                 Shot("view_high", spawn + Vector3.up * 320f - new Vector3(spawn.x, 0, spawn.z).normalized * 350f, new Vector3(0, settings.pitFloorY * 0.5f, 0));
 
@@ -377,15 +440,52 @@ namespace DitherPipeline.Editor
                     Shot("view_waterfall", eye, lip);
                 }
 
-                // Down on the spiral path, half a turn in.
-                var pathGuess = AbyssRoute.PointAt(p, 0.5f, out float pathTop);
-                float pathY = AbyssField.SurfaceY(p, new float2(pathGuess.x, pathGuess.z), pathTop + 3f);
-                var pathPos = new Vector3(pathGuess.x, pathY, pathGuess.z);
-                Preview(pathPos, "on the path");
-                var radial = new Vector3(pathPos.x, 0f, pathPos.z).normalized;
-                var tangent = new Vector3(-radial.z, 0f, radial.x);
-                Shot("view_path", pathPos + Vector3.up * 2.2f - tangent * 5f, pathPos + Vector3.up * 1.2f + tangent * 12f);
-                Shot("view_path_out", pathPos + Vector3.up * 2.2f, new Vector3(0f, pathY - 80f, 0f));
+                // Wall features: standing on a shelf, the shelf seen from out in the shaft, and a pillar.
+                foreach (int depth in new[] { 150, 600 })
+                {
+                    if (!AbyssWall.FindShelf(p, depth, 0, out var top, out var outward, out float width)) { Debug.LogWarning($"[Abyss] No shelf near {depth} m"); continue; }
+                    Debug.Log($"[Abyss] Shelf near {depth} m down: top {top}, {width:0} m out from the wall");
+                    var tangent = new Vector3(-outward.z, 0f, outward.x);
+                    var air = top - outward * (width + 120f) + tangent * 90f + Vector3.up * 25f;
+                    Preview(Vector3.Lerp(top, air, 0.5f), $"at a shelf {depth} m down");
+                    Shot($"view_shelf_{depth}", top + Vector3.up * 2.2f + outward * (width * 0.3f), top - outward * 300f - Vector3.up * 60f);
+                    Shot($"view_shelf_{depth}_air", air, top - Vector3.up * 20f);
+                    Shot($"view_shelf_{depth}_wall", top - outward * 330f + Vector3.up * 40f, top + outward * 40f - Vector3.up * 80f);
+                }
+                if (AbyssWall.FindPillar(p, 400f, out var ptop, out var pout, out float plen))
+                {
+                    Debug.Log($"[Abyss] Pillar top {ptop}, {plen:0} m long");
+                    var tangent = new Vector3(-pout.z, 0f, pout.x);
+                    var eye = ptop - pout * 260f + tangent * 140f - Vector3.up * plen * 0.3f;
+                    Preview(Vector3.Lerp(ptop, eye, 0.5f), "at a pillar");
+                    Shot("view_pillar", eye, ptop - Vector3.up * plen * 0.4f);
+                }
+                else Debug.LogWarning("[Abyss] No pillar found");
+
+                // Tiers: standing on the floor looking out and towards the well, and from the air above.
+                for (int k = 0; k < p.tierCount; k++)
+                {
+                    if (!AbyssTiers.FindTop(p, k, p.wellRadius + 260f, 0.6f + k * 1.9f, out var tpos)) { Debug.LogWarning($"[Abyss] No tier {k} floor found"); continue; }
+                    Debug.Log($"[Abyss] Tier {k} floor at {tpos}");
+                    var outward = new Vector3(tpos.x, 0f, tpos.z).normalized;
+                    var tangent = new Vector3(-outward.z, 0f, outward.x);
+                    Preview(tpos, $"on tier {k}");
+                    Shot($"view_tier_{k}", tpos + Vector3.up * 2.2f, tpos + outward * 300f + tangent * 120f + Vector3.up * 15f);
+                    Shot($"view_tier_{k}_well", tpos + Vector3.up * 2.2f, tpos - outward * 300f - Vector3.up * 40f);
+                    Shot($"view_tier_{k}_along", tpos + Vector3.up * 2.2f, tpos + tangent * 300f + Vector3.up * 5f);
+                    Shot($"view_tier_{k}_air", tpos - outward * 250f + tangent * 200f + Vector3.up * 160f, tpos);
+                }
+
+                // On a ledge part of the way down: along the wall, out across the shaft, and down into it.
+                foreach (int depth in new[] { 1200, 3000 })
+                {
+                    if (!AbyssRoute.FindLedge(p, depth, settings.spiralStartAngle * Mathf.Deg2Rad, out var ledge, out var outward)) { Debug.LogWarning($"[Abyss] No ledge near {depth} m for the preview"); continue; }
+                    Preview(ledge, $"on a ledge {depth} m down");
+                    var tangent = new Vector3(-outward.z, 0f, outward.x);
+                    Shot($"view_ledge_{depth}", ledge + Vector3.up * 2.2f - tangent * 5f - outward * 1.5f, ledge + Vector3.up * 1.2f + tangent * 14f);
+                    Shot($"view_ledge_{depth}_across", ledge + Vector3.up * 2.2f - outward * 2f, ledge - outward * 900f + Vector3.up * 40f);
+                    Shot($"view_ledge_{depth}_down", ledge + Vector3.up * 2.2f - outward * 3f, ledge - outward * 250f - Vector3.up * 700f);
+                }
 
                 // The pit floor, looking up.
                 float sa = settings.spiralStartAngle * Mathf.Deg2Rad;
@@ -393,7 +493,7 @@ namespace DitherPipeline.Editor
                 float floorY = AbyssField.SurfaceY(p, floorXZ, settings.rimY - 40f);
                 var floorPos = new Vector3(floorXZ.x, floorY, floorXZ.y);
                 Preview(floorPos, "on the floor");
-                Shot("view_floor_up", floorPos + Vector3.up * 2f, floorPos + new Vector3(-floorXZ.x * 2f, 260f, -floorXZ.y * 2f));
+                Shot("view_floor_up", floorPos + Vector3.up * 2f, floorPos + new Vector3(-floorXZ.x * 2f, 1500f, -floorXZ.y * 2f));
 
                 AbyssStreamer.ClearEditorPreview();
                 if (!route.Ok) Debug.LogWarning("[Abyss] The spiral route has problems (see above).");

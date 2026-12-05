@@ -17,8 +17,18 @@ namespace DitherPipeline.World
         public float ledgeSpacing, ledgeWidth, ledgeVar, undercut, sheerLedge;
         public float wallNoiseAmp, wallNoiseScale, wallNoiseStretch;
 
+        // The bell: below a narrow throat at the mouth the pit flares out to bellRadius (a domed ceiling).
+        public float bellRadius, bellThroat, bellFlare;
+
+        // Tiers (AbyssTiers): broad floors across the bell, cut by a central light well, chasms and drop holes.
+        public int tierCount;
+        public float tierFirstDepth, tierSpacing, tierHills, wellRadius, wellShift;
+        public float2 tierThickness, oTier;
+        public float chasmFreq, chasmWidth, chasmCoverage, holeFreq, holeCoverage;
+
         // The spiral path down the wall.
         public float spiralPitch, spiralWidth, spiralThickness, spiralStartAngle;
+        public int spiral;   // 0 = no path (also no headroom carve, no scatter exclusion)
 
         // Radial zones.
         public float plateauHills, beltStart, beltEnd, beltHeight, terraceSpacing, terraceSharpness;
@@ -28,8 +38,13 @@ namespace DitherPipeline.World
         // Canyons and rivers.
         public float canyonFreq, canyonWidth, canyonSlope, riverWidth, riverDepth;
 
-        // Stone pillars inside the pit.
-        public float pillarCell, pillarChance, pillarRadiusMin, pillarRadiusMax, pillarDepthMin, pillarDepthMax;
+        // Wall features (AbyssWall): relief, shelves with spires, pillars standing off the wall.
+        public int features, pillars;   // 0 = off
+        public float featureReach;      // farthest any feature reaches out from the wall (m)
+        public float2 reliefCell; public float reliefChance, bayShare, buttressDepth, bayDepth;
+        public float2 shelfCell; public float shelfChance; public float2 shelfAlong, shelfOut, shelfThickness;
+        public float spireChance; public float2 spireRadius, spireHeight;
+        public float2 pillarCell; public float pillarChance; public float2 pillarRadius, pillarGap, pillarLength;
     }
 
     /// <summary>Everything about one (x, z) column that does not depend on height. Computed once per column.</summary>
@@ -45,7 +60,8 @@ namespace DitherPipeline.World
         public float river;        // 0..1 river channel
         public float waterY;       // water surface, or NoWater
         public float forest;       // 0..1
-        public float pillarDist, pillarRadius, pillarTop; // nearest pillar (radius 0 = none)
+        public float angle;        // around the pit (radians, 0 .. 2 pi), for wall features
+        public float bellR0;       // bell radius at this angle (same outline as the mouth, scaled)
     }
 
     /// <summary>
@@ -144,51 +160,52 @@ namespace DitherPipeline.World
             c.riser = riser;
 
             // Pit floor: rubble hills, talus slopes against the walls, a lake in the hollows.
-            float rr = r0 / max(c.pitR0, 1f);
+            c.bellR0 = c.pitR0 * max(1f, p.bellRadius / max(p.pitRadius, 1f));
+            float rr = r0 / max(c.bellR0, 1f);
             c.floorY = p.pitFloorY + p.floorNoise * WorldNoise.Fbm(xz * 0.008f + p.oFloor, 3) + p.talus * smoothstep(0.55f, 1f, rr);
-            if (r0 < c.pitR0 + 10f) c.waterY = max(c.waterY, p.lakeY);
+            if (r0 < c.bellR0 + 10f) c.waterY = max(c.waterY, p.lakeY);
 
             c.forest = WorldNoise.Fbm01(xz * 0.006f + p.oForest, 3);
 
-            // Stone pillars rising from the pit floor (one roll per coarse cell).
-            c.pillarDist = 1e6f;
-            if (r0 < p.pitRadius)
-            {
-                int2 cell = (int2)floor(xz / p.pillarCell);
-                float bestS = 1e6f;
-                for (int dz = -1; dz <= 1; dz++)
-                    for (int dx = -1; dx <= 1; dx++)
-                    {
-                        int2 cc = cell + new int2(dx, dz);
-                        uint st = WorldHash.Hash(cc.x, cc.y, p.seed, 0xAB55u);
-                        if (WorldHash.NextFloat(ref st) >= p.pillarChance) continue;
-                        float2 pos = ((float2)cc + new float2(0.2f + 0.6f * WorldHash.NextFloat(ref st), 0.2f + 0.6f * WorldHash.NextFloat(ref st))) * p.pillarCell;
-                        if (length(pos) > p.pitRadius * 0.62f) continue;
-                        float rad = lerp(p.pillarRadiusMin, p.pillarRadiusMax, WorldHash.NextFloat(ref st));
-                        float d = length(xz - pos);
-                        if (d - rad < bestS)
-                        {
-                            bestS = d - rad;
-                            c.pillarDist = d;
-                            c.pillarRadius = rad;
-                            c.pillarTop = p.rimY - lerp(p.pillarDepthMin, p.pillarDepthMax, WorldHash.NextFloat(ref st));
-                        }
-                    }
-            }
+            c.angle = AbyssWall.Angle(dir);
             return c;
         }
 
-        /// <summary>Pit radius at height y: stepped ledges inward with depth, undercuts below each ledge lip.</summary>
-        public static float PitRadius(in AbyssParams p, in AbyssColumn c, float y)
+        /// <summary>
+        /// Pit radius at height y. The shaft keeps its rim radius all the way down (no funnel). Every ledgeSpacing
+        /// metres a ledge juts out from the wall: a near-flat top at the band boundary and an underside that tapers
+        /// back into the wall, so each one is a grapple point and a place to land. Ledges come in broken arcs
+        /// (a noise per band and angle decides where they exist), narrower on sheer walls; between ledges the wall
+        /// is recessed by the undercut.
+        /// </summary>
+        /// <summary>0 in the throat under the mouth, 1 once the bell has flared out to its full radius.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static float BellT(in AbyssParams p, float y) => smoothstep(p.bellThroat, p.bellThroat + max(p.bellFlare, 1f), p.rimY - y);
+
+        /// <summary>The wall radius at height y before ledges and relief: the mouth outline, flaring out to the bell.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static float WallRadius(in AbyssParams p, in AbyssColumn c, float y) => lerp(c.pitR0, c.bellR0, BellT(p, y));
+
+        /// <summary>Nominal (outline-free) wall radius at height y: the scale wall features are laid out at.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static float NominalRadius(in AbyssParams p, float y) => lerp(p.pitRadius, max(p.pitRadius, p.bellRadius), BellT(p, y));
+
+        public static float PitRadius(in AbyssParams p, in AbyssColumn c, float y) => PitRadius(p, c, y, WallRadius(p, c, y));
+
+        public static float PitRadius(in AbyssParams p, in AbyssColumn c, float y, float wall)
         {
             float t = max(0f, p.rimY - y);
             float s = t / p.ledgeSpacing;
             float i = floor(s), f = s - i;
-            float stepped = i + smoothstep(0.86f, 1f, f);
-            float var = noise.snoise(new float3(c.dir.x * 2.2f + p.oLedge.x, c.dir.y * 2.2f + p.oLedge.y, stepped * 0.6f + p.oLedge.z));
-            float inward = (p.ledgeWidth * stepped + p.ledgeVar * var * min(stepped, 1f)) * lerp(p.sheerLedge, 1f, 1f - c.sheer);
-            float bump = smoothstep(0.05f, 0.3f, f) * (1f - smoothstep(0.55f, 0.8f, f)) * min(s * 2f, 1f);
-            return c.pitR0 - inward + p.undercut * bump;
+            if (i < 1f) return wall;      // no ledge right at the rim lip
+
+            float3 q = new float3(c.dir.x * 1.7f + p.oLedge.x, c.dir.y * 1.7f + p.oLedge.y, i * 0.73f + p.oLedge.z);
+            float arc = smoothstep(-0.15f, 0.3f, noise.snoise(q));
+            float var = noise.snoise(q * 2.3f + 11.1f);
+            float width = max(0f, p.ledgeWidth + p.ledgeVar * var) * lerp(p.sheerLedge, 1f, 1f - c.sheer) * arc;
+            float ledge = width * smoothstep(0f, 0.03f, f) * (1f - smoothstep(0.07f, 0.34f, f));
+            float recess = smoothstep(0.4f, 0.55f, f) * (1f - smoothstep(0.8f, 0.97f, f));
+            return wall - ledge + p.undercut * recess;
         }
 
         /// <summary>Signed vertical distance info for the spiral path: shelf density (positive inside the shelf).</summary>
@@ -200,6 +217,7 @@ namespace DitherPipeline.World
         {
             headroom = 0f;
             carve = -1e6f;
+            if (p.spiral == 0) return -1e6f;
             float a = atan2(c.dir.y, c.dir.x) - p.spiralStartAngle;
             a -= TwoPi * floor(a / TwoPi);
             float s = (p.rimY - y) / p.spiralPitch - a / TwoPi;
@@ -222,21 +240,36 @@ namespace DitherPipeline.World
             float d = c.h - y;
 
             // The pit: a smooth intersection with "outside the shaft".
-            float pitR = PitRadius(p, c, y);
+            float wall = WallRadius(p, c, y);
+            bool near = AbyssWall.Near(p, c, wall);
+            float relief = near ? AbyssWall.Relief(p, c, y) : 0f;
+            float pitR = PitRadius(p, c, y, wall) + relief;
             d = SMin(d, c.r - pitR, 6f);
 
             // Floor.
             d = SMax(d, c.floorY - y, 10f);
 
-            // Pillars.
             float wallMask = 1f - smoothstep(12f, 40f, abs(c.r - pitR));
-            if (c.pillarRadius > 0f)
+
+            // Shelves, spires and pillars. Near them their own mask decides where rock noise goes (not on the flat tops).
+            float featureMask = 0f, influence = 0f;
+            if (near)
             {
-                float u = saturate((y - c.floorY) / max(c.pillarTop - c.floorY, 1f));
-                float rad = c.pillarRadius * (0.85f + 0.3f * u * u);
-                float dp = min(rad - c.pillarDist, c.pillarTop - y);
-                d = SMax(d, dp, 6f);
-                wallMask = max(wallMask, 1f - smoothstep(6f, 24f, abs(c.pillarDist - rad)));
+                float solid = AbyssWall.Solids(p, c, pos, wall + relief, out featureMask);
+                if (solid > -1e5f)
+                {
+                    d = SMax(d, solid, 5f);
+                    influence = smoothstep(-10f, 2f, solid);
+                }
+            }
+
+            // Tier floors across the bell.
+            float tier = AbyssTiers.Density(p, c, y, out float tierMask);
+            if (tier > -1e5f)
+            {
+                d = SMax(d, tier, 6f);
+                float ti = smoothstep(-10f, 2f, tier);
+                if (ti > influence) { influence = ti; featureMask = tierMask; }
             }
 
             // Spiral shelf (added after the noise so the path stays clean).
@@ -245,7 +278,7 @@ namespace DitherPipeline.World
 
             // 3D rock noise on steep faces only: overhangs, alcoves and horizontal strata.
             if (y > p.rimY + 12f) wallMask = 0f;
-            float mask = max(wallMask, c.riser) * (1f - headroom);
+            float mask = lerp(max(wallMask, c.riser), featureMask, influence) * (1f - headroom);
             if (mask > 0f && abs(d) < p.wallNoiseAmp + 6f)
             {
                 float3 q = pos * p.wallNoiseScale;
@@ -270,7 +303,7 @@ namespace DitherPipeline.World
         }
 
         /// <summary>Highest solid surface at (x, z) below startY (marching down, then bisecting).</summary>
-        public static float SurfaceY(in AbyssParams p, float2 xz, float startY = 520f, float minY = -1000f)
+        public static float SurfaceY(in AbyssParams p, float2 xz, float startY = 520f, float minY = -100000f)
         {
             var c = Column(p, xz);
             float prevY = startY;

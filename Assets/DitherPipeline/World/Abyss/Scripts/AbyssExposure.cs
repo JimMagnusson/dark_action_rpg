@@ -24,14 +24,20 @@ namespace DitherPipeline.World
             if (valid == 0) return 1f;
             float3 g = (world - min) / cell - 0.5f;
             if (g.y >= dims.y - 1) return 1f;
+            // Below the baked region (a deep shaft): keep the bottom row's value and fade it out with depth.
+            float below = max(0f, -g.y * cell);
+            float deep = lerp(1f, DeepExposure, saturate(below / DeepFadeDistance));
             g = clamp(g, 0f, (float3)(dims - 1) - 0.001f);
             int3 i = (int3)floor(g);
             float3 f = g - i;
             float c000 = At(i), c100 = At(i + new int3(1, 0, 0)), c010 = At(i + new int3(0, 1, 0)), c110 = At(i + new int3(1, 1, 0));
             float c001 = At(i + new int3(0, 0, 1)), c101 = At(i + new int3(1, 0, 1)), c011 = At(i + new int3(0, 1, 1)), c111 = At(i + new int3(1, 1, 1));
             float x00 = lerp(c000, c100, f.x), x10 = lerp(c010, c110, f.x), x01 = lerp(c001, c101, f.x), x11 = lerp(c011, c111, f.x);
-            return lerp(lerp(x00, x10, f.y), lerp(x01, x11, f.y), f.z) * (1f / 255f);
+            return lerp(lerp(x00, x10, f.y), lerp(x01, x11, f.y), f.z) * (1f / 255f) * deep;
         }
+
+        /// <summary>Exposure left at the bottom of a deep shaft, and the depth below the bake it takes to get there.</summary>
+        public const float DeepExposure = 0.05f, DeepFadeDistance = 600f;
 
         float At(int3 i)
         {

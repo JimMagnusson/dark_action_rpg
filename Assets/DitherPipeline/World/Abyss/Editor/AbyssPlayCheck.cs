@@ -12,7 +12,7 @@ namespace DitherPipeline.Editor
     /// Play-mode smoke test of the Abyss (works in batch mode, no -quit):
     /// Unity.exe -batchmode -projectPath ... -executeMethod DitherPipeline.Editor.AbyssPlayCheck.Run -worldOut C:/dir
     /// Spawns on the rim, lets the octree stream in, checks the player stands on a collider, then visits
-    /// the spiral path half way down and the pit floor, rendering a view at each stop. Exits 0 / 1.
+    /// a ledge half way down the shaft and the pit floor, rendering a view at each stop. Exits 0 / 1.
     /// </summary>
     [InitializeOnLoad]
     public static class AbyssPlayCheck
@@ -144,18 +144,18 @@ namespace DitherPipeline.Editor
                     SetRig(Camera.main, true);
                     _worstFrame = 0f;
 
-                    // Teleport half a turn down the spiral path.
+                    // Teleport onto a ledge half way down the shaft.
                     {
-                        float a = p.spiralStartAngle + Mathf.PI;
-                        float2 dir = new float2(Mathf.Cos(a), Mathf.Sin(a));
-                        var col = AbyssField.Column(p, dir * p.pitRadius);
-                        float top = AbyssField.SpiralTopY(p, 0.5f);
-                        float r = AbyssField.PitRadius(p, col, top) - p.spiralWidth * 0.5f;
-                        float y = AbyssField.SurfaceY(p, dir * r, top + 3f);
-                        _stopPos = new Vector3(dir.x * r, y + 0.1f, dir.y * r);
-                        var tangent = new Vector3(-dir.y, 0f, dir.x);
+                        float depth = (p.rimY - p.pitFloorY) * 0.5f;
+                        if (!AbyssRoute.FindLedge(p, depth, p.spiralStartAngle + Mathf.PI, out var ledge, out var outward))
+                        {
+                            Fail($"no ledge to stand on near {depth:0} m down");
+                            ledge = new Vector3(0f, p.rimY - depth, 0f);
+                        }
+                        _stopPos = ledge + Vector3.up * 0.1f;
+                        var tangent = new Vector3(-outward.z, 0f, outward.x);
                         world.TeleportPlayer(_stopPos, Quaternion.LookRotation(tangent));
-                        Log($"Teleported to the spiral path at {_stopPos}");
+                        Log($"Teleported to a ledge {depth:0} m down at {_stopPos}");
                     }
                     _start = t;
                     _phase = 2;
@@ -163,17 +163,40 @@ namespace DitherPipeline.Editor
 
                 case 2:
                     if (t - _start < 5.0) break;
-                    Log($"On the path: {Stats(world)}; worst frame {_worstFrame * 1000f:0} ms; player {player.position}");
-                    if (!GroundUnder(player.position, out var hit2)) Fail("no collider under the player on the path");
-                    if (player.position.y < _stopPos.y - 2f) Fail("player fell off / through the path");
-                    if (!UnityEngine.AI.NavMesh.SamplePosition(player.position, out _, 3f, UnityEngine.AI.NavMesh.AllAreas)) Log("Note: NavMesh not yet rebuilt on the path");
-                    DitherPreviewRenderer.Render(Path.Combine(outDir, "play_path.png"), 360, 3);
-                    Perf(world, "path");
+                    Log($"On the ledge: {Stats(world)}; worst frame {_worstFrame * 1000f:0} ms; player {player.position}");
+                    if (!GroundUnder(player.position, out var hit2)) Fail("no collider under the player on the ledge");
+                    if (player.position.y < _stopPos.y - 2f) Fail("player fell off / through the ledge");
+                    if (!UnityEngine.AI.NavMesh.SamplePosition(player.position, out _, 3f, UnityEngine.AI.NavMesh.AllAreas)) Log("Note: NavMesh not yet rebuilt on the ledge");
+                    DitherPreviewRenderer.Render(Path.Combine(outDir, "play_ledge.png"), 360, 3);
+                    Perf(world, "ledge");
                     _worstFrame = 0f;
+                    if (p.tierCount > 0 && AbyssTiers.FindTop(p, 0, p.wellRadius + 260f, 0.6f, out var tierTop))
+                    {
+                        _stopPos = tierTop + Vector3.up * 0.1f;
+                        world.TeleportPlayer(_stopPos, Quaternion.LookRotation(new Vector3(tierTop.x, 0f, tierTop.z)));
+                        Log($"Teleported onto tier 0 at {_stopPos}");
+                        _start = t;
+                        _phase = 5;
+                        break;
+                    }
+                    goto case 6;
+
+                case 5:
+                    if (t - _start < 5.0) break;
+                    Log($"On tier 0: {Stats(world)}; worst frame {_worstFrame * 1000f:0} ms; player {player.position}");
+                    if (!GroundUnder(player.position, out _)) Fail("no collider under the player on tier 0");
+                    if (player.position.y < _stopPos.y - 2f) Fail("player fell through tier 0");
+                    DitherPreviewRenderer.Render(Path.Combine(outDir, "play_tier.png"), 360, 3);
+                    Perf(world, "tier 0");
+                    _worstFrame = 0f;
+                    goto case 6;
+
+                case 6:
                     {
                         float a = p.spiralStartAngle;
                         float2 xz = -new float2(Mathf.Cos(a), Mathf.Sin(a)) * 90f;
-                        float y = AbyssField.SurfaceY(p, xz, p.rimY - 40f);
+                        float below = p.tierCount > 0 ? AbyssTiers.TierY(p, p.tierCount - 1) - p.tierHills - p.tierThickness.y - 30f : p.rimY - 40f;
+                        float y = AbyssField.SurfaceY(p, xz, below);
                         _stopPos = new Vector3(xz.x, y + 0.1f, xz.y);
                         world.TeleportPlayer(_stopPos, Quaternion.LookRotation(new Vector3(-xz.x, 0f, -xz.y)));
                         Log($"Teleported to the pit floor at {_stopPos}");

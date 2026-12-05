@@ -58,7 +58,6 @@ namespace DitherPipeline.World
             inPit = c.r < c.pitR0 - 2f;
             if (!inPit) return c.h;
             float y = c.floorY;
-            if (c.pillarRadius > 0f && c.pillarDist < c.pillarRadius) y = max(y, c.pillarTop);
             return y;
         }
 
@@ -126,7 +125,7 @@ namespace DitherPipeline.World
                     col = Rock * lerp(0.6f, 1.1f, saturate((y - yMin) / (yMax - yMin)));
                     if (d < 1.5f) col = new float4(0.1f, 0.1f, 0.1f, 1f); // outline
                 }
-                else if (c.waterY > y && c.waterY < c.h + 0.5f) col = Water;
+                else if (c.waterY > y && y > c.waterY - 25f && c.waterY < c.h + 0.5f) col = Water;
                 else
                 {
                     float e = exposure.valid != 0 ? exposure.Sample(new float3(xz.x, y, xz.y)) : 1f;
