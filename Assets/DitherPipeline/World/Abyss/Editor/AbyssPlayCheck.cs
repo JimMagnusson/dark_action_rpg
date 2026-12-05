@@ -40,6 +40,12 @@ namespace DitherPipeline.Editor
             SessionState.SetBool(FailKey, false);
             if (!File.Exists(AbyssSetup.ScenePath)) AbyssSetup.CreateScene(AbyssSetup.EnsureAssets());
             else EditorSceneManager.OpenScene(AbyssSetup.ScenePath);
+            // -scatterLods off: compare against full-detail scatter (in memory only, the asset is not saved).
+            if (GetArg("-scatterLods") is string lodArg)
+            {
+                var s = AssetDatabase.LoadAssetAtPath<AbyssSettings>(AbyssSetup.SettingsPath);
+                if (s != null) s.scatterLods = lodArg != "off";
+            }
             EditorApplication.update -= Tick;
             EditorApplication.update += Tick;
             _phase = 0;
@@ -89,6 +95,8 @@ namespace DitherPipeline.Editor
             switch (_phase)
             {
                 case 0:
+                    if (world.GetComponent<AbyssStats>() == null) world.gameObject.AddComponent<AbyssStats>();
+                    Log($"Scatter LODs: {(world.settings.scatterLods ? "on" : "off (full detail, hard cut-off)")}, fog: {(world.settings.fogEnabled ? "on" : "off")}");
                     _start = t;
                     _y0 = player.position.y;
                     Log($"Play started. Player at {player.position}. {Stats(world)}");
@@ -107,7 +115,7 @@ namespace DitherPipeline.Editor
                     if (world.ScatterInstanceCount == 0) Fail("no scatter instances");
                     if (world.GrassBladeCount == 0) Fail("no grass blades near the spawn");
                     Log($"Waterfalls {world.Features?.waterfalls.Count ?? 0}, mist layers {world.Features?.MistLayerCount ?? 0}");
-                    if ((world.Features?.MistLayerCount ?? 0) == 0) Fail("no pit mist");
+                    if (world.settings.pitMist && (world.Features?.MistLayerCount ?? 0) == 0) Fail("no pit mist");
                     {
                         var nav = world.GetComponent<AbyssNavMesh>();
                         bool onNav = UnityEngine.AI.NavMesh.SamplePosition(player.position, out var navHit, 3f, UnityEngine.AI.NavMesh.AllAreas);
@@ -115,6 +123,25 @@ namespace DitherPipeline.Editor
                         if (!onNav) Fail("no NavMesh under the player at spawn");
                     }
                     DitherPreviewRenderer.Render(Path.Combine(outDir, "play_spawn.png"), 360, 3);
+                    Perf(world, "spawn");
+                    _worstFrame = 0f;
+
+                    // Look across the pit from the rim (camera rig paused) so the far LODs are in view.
+                    {
+                        var cam = Camera.main;
+                        SetRig(cam, false);
+                        cam.transform.position = player.position + Vector3.up * 4f;
+                        cam.transform.LookAt(new Vector3(-player.position.x, -120f, -player.position.z));
+                    }
+                    _start = t;
+                    _phase = 10;
+                    break;
+
+                case 10:
+                    if (t - _start < 2.0) break;
+                    DitherPreviewRenderer.Render(Path.Combine(outDir, "play_across.png"), 360, 3);
+                    Perf(world, "across the pit");
+                    SetRig(Camera.main, true);
                     _worstFrame = 0f;
 
                     // Teleport half a turn down the spiral path.
@@ -141,6 +168,7 @@ namespace DitherPipeline.Editor
                     if (player.position.y < _stopPos.y - 2f) Fail("player fell off / through the path");
                     if (!UnityEngine.AI.NavMesh.SamplePosition(player.position, out _, 3f, UnityEngine.AI.NavMesh.AllAreas)) Log("Note: NavMesh not yet rebuilt on the path");
                     DitherPreviewRenderer.Render(Path.Combine(outDir, "play_path.png"), 360, 3);
+                    Perf(world, "path");
                     _worstFrame = 0f;
                     {
                         float a = p.spiralStartAngle;
@@ -160,6 +188,7 @@ namespace DitherPipeline.Editor
                     if (!GroundUnder(player.position, out _)) Fail("no collider under the player on the pit floor");
                     if (player.position.y < _stopPos.y - 2f) Fail("player fell through the pit floor");
                     DitherPreviewRenderer.Render(Path.Combine(outDir, "play_floor.png"), 360, 3);
+                    Perf(world, "floor");
                     _phase = 100;
                     SessionState.SetBool(DoneKey, true);
                     SessionState.SetBool(FailKey, _failed);
@@ -167,6 +196,43 @@ namespace DitherPipeline.Editor
                     EditorApplication.ExitPlaymode();
                     break;
             }
+        }
+
+        /// <summary>Pauses or resumes the third-person camera rig so a check can aim the camera itself.</summary>
+        static void SetRig(Camera cam, bool on)
+        {
+            if (cam != null && cam.GetComponent("ThirdPersonCamera") is Behaviour rig) rig.enabled = on;
+        }
+
+        /// <summary>Logs the AbyssStats snapshot and the measured cost of a camera render at this spot.</summary>
+        static void Perf(AbyssStreamer world, string label)
+        {
+            var stats = world.GetComponent<AbyssStats>();
+            if (stats != null) Log($"Perf {label}:\n" + stats.Format(stats.Take()));
+            Log($"Perf {label}: " + RenderTiming(20));
+        }
+
+        /// <summary>Average time of a camera render at 640x360, waited out with a pixel read (CPU submit + GPU).</summary>
+        static string RenderTiming(int n)
+        {
+            var cam = Camera.main;
+            if (cam == null) return "no camera";
+            var rt = new RenderTexture(640, 360, 24, RenderTextureFormat.ARGB32) { antiAliasing = 1 };
+            rt.Create();
+            var prev = cam.targetTexture;
+            cam.targetTexture = rt;
+            var px = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            void Sync() { var a = RenderTexture.active; RenderTexture.active = rt; px.ReadPixels(new Rect(0, 0, 1, 1), 0, 0); RenderTexture.active = a; }
+            cam.Render(); Sync();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < n; i++) cam.Render();
+            Sync();
+            double ms = sw.Elapsed.TotalMilliseconds / n;
+            cam.targetTexture = prev;
+            rt.Release();
+            Object.DestroyImmediate(rt);
+            Object.DestroyImmediate(px);
+            return $"{ms:0.00} ms per camera render ({n} renders at 640x360, CPU submit + GPU)";
         }
 
         static string GetArg(string name)

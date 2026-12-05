@@ -108,9 +108,9 @@ namespace DitherPipeline.World
         Vector3 _lastScatterCentre;
         float _colliderTimer;
 
-        // Scatter: the shared instanced renderer and collider pool, fed with an in-memory WorldGenSettings.
+        // Scatter: the LOD instanced renderer and the shared collider pool, fed with an in-memory WorldGenSettings.
         WorldGenSettings _gen;
-        ScatterRenderer _renderer;
+        AbyssScatterRenderer _renderer;
         ScatterColliderPool _colliders;
         NativeArray<AbyssLayerParams> _layerParams;
         AbyssFeatures _features;
@@ -122,6 +122,10 @@ namespace DitherPipeline.World
         public AbyssFeatures Features => _features;
         public int ScatterInstanceCount { get { int n = 0; foreach (var c in _chunks.Values) n += c.InstanceCount; return n; } }
         public int GrassBladeCount { get { int n = 0; foreach (var c in _chunks.Values) n += c.grass != null ? c.grassCount : 0; return n; } }
+        public AbyssScatterRenderer ScatterRenderer => _renderer;
+        /// <summary>Grass blades drawn last frame (chunks within the grass distance).</summary>
+        public int GrassBladesDrawn { get; private set; }
+        const float ScatterRebuildDistance = AbyssScatterRenderer.BandMargin * 0.5f;
 
         // ------------------------------------------------------------------ lifecycle
         void Start()
@@ -143,6 +147,8 @@ namespace DitherPipeline.World
         {
             _preview = preview;
             _p = settings.BuildParams();
+            GetSpawn(out var spawnPos, out _);
+            _spawnClear = new float4(spawnPos, settings.spawnClearRadius);
             if (_exposure == null)
             {
                 _exposure = AbyssExposure.BakeOrLoad(settings);
@@ -164,7 +170,7 @@ namespace DitherPipeline.World
                 _gen.layers.Add(settings.layers[i].ToScatterLayer());
                 _layerParams[i] = settings.layers[i].ToParams(i, (uint)settings.seed);
             }
-            _renderer = new ScatterRenderer(_gen);
+            _renderer = new AbyssScatterRenderer(_gen, settings.layers, settings.scatterLods);
             if (!preview) _colliders = new ScatterColliderPool(_gen, _root);
             _features = AbyssFeatures.Build(settings, _p, _root, preview);
 
@@ -201,6 +207,16 @@ namespace DitherPipeline.World
 
         // ------------------------------------------------------------------ public API
         /// <summary>Spawn: on the rim where the spiral path starts, looking across the pit.</summary>
+        float4 _spawnClear;
+        DitherFog _fog;
+
+        /// <summary>Applies AbyssSettings.fogEnabled to the camera's DitherFog (live toggle while playing).</summary>
+        void SyncFog()
+        {
+            if (_fog == null) { var cam = Camera.main; if (cam == null) return; _fog = cam.GetComponent<DitherFog>(); if (_fog == null) return; }
+            if (_fog.enabled != settings.fogEnabled) _fog.enabled = settings.fogEnabled;
+        }
+
         public void GetSpawn(out Vector3 position, out Quaternion rotation)
         {
             if (!_initialized) _p = settings.BuildParams();
@@ -226,6 +242,7 @@ namespace DitherPipeline.World
         void Update()
         {
             if (!_initialized || _preview) return;
+            SyncFog();
             Vector3 centre = player != null ? player.position : Vector3.zero;
             if ((centre - _lastCentre).sqrMagnitude > 4f) { _dirty = true; _lastCentre = centre; }
             if (_dirty) { ComputeDesired(centre); _dirty = false; }
@@ -235,13 +252,16 @@ namespace DitherPipeline.World
             if (_retireDirty) { _retireDirty = false; RetireReplaced(); }
             if (_changed) { _changed = false; _scatterDirty = true; ChunksChanged?.Invoke(); }
 
-            if (_scatterDirty || (centre - _lastScatterCentre).sqrMagnitude > 64f)
+            // Scatter LODs are measured from the camera; rebuilt well before it can leave the band margin.
+            var cam = Camera.main;
+            Vector3 eye = cam != null ? cam.transform.position : centre;
+            if (_scatterDirty || (eye - _lastScatterCentre).sqrMagnitude > ScatterRebuildDistance * ScatterRebuildDistance)
             {
-                _renderer.Rebuild(ScatterChunks(), Vector3.zero, centre);
-                _lastScatterCentre = centre;
+                _renderer.Rebuild(ScatterChunks(), eye);
+                _lastScatterCentre = eye;
                 _scatterDirty = false;
             }
-            _renderer.Draw();
+            _renderer.Draw(eye);
             _colliderTimer -= Time.deltaTime;
             if (_colliderTimer <= 0f && _colliders != null)
             {
@@ -261,6 +281,7 @@ namespace DitherPipeline.World
 
         void DrawGrass(Vector3 centre)
         {
+            int drawn = 0;
             if (settings.grassMaterial == null) return;
             _grassProps ??= new MaterialPropertyBlock();
             foreach (var c in _chunks.Values)
@@ -274,7 +295,9 @@ namespace DitherPipeline.World
                     worldBounds = b, matProps = _grassProps, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true,
                 };
                 Graphics.RenderPrimitives(rp, MeshTopology.Triangles, 15, c.grassCount);
+                drawn += c.grassCount;
             }
+            GrassBladesDrawn = drawn;
         }
 
         void ComputeDesired(Vector3 centre)
@@ -417,7 +440,7 @@ namespace DitherPipeline.World
             var meshHandle = meshJob.Schedule(h);
             var scatterJob = new AbyssScatterJob
             {
-                p = _p, layers = _layerParams, occupied = b.occupied, exposure = _exposure.Grid, level = chunk.key.level,
+                p = _p, layers = _layerParams, occupied = b.occupied, exposure = _exposure.Grid, level = chunk.key.level, spawnClear = _spawnClear,
                 grid = new DensityGrid { density = b.density, n = n, voxel = voxel, min = chunk.min },
                 output = b.instances,
             };
@@ -643,6 +666,7 @@ namespace DitherPipeline.World
             _exposure = null;
             // The preview objects keep the scatter meshes and feature meshes: only release native data.
             if (_layerParams.IsCreated) _layerParams.Dispose();
+            _renderer?.Dispose(true, keepFullDetail: true);
             _renderer = null;
             _features = null;
             if (_gen != null) DestroyObj(_gen);

@@ -69,12 +69,31 @@ namespace DitherPipeline.World
         public bool castShadows = true;
         public float renderDistance = 200f;
 
+        [Header("Level of detail")]
+        [Tooltip("Camera distances (m) where the simplified (x) and the coarse (y) mesh take over. 0 = automatic: 20% and 45% of the render distance.")]
+        public Vector2 lodDistances = Vector2.zero;
+        [Tooltip("Dithered cross-fade band as a fraction of each switch distance (also used to fade out before the render distance). 0 = default 0.15.")]
+        [Range(0f, 0.5f)] public float lodFade = 0.15f;
+        [Tooltip("Vertex-cluster grid for the simplified (x) and coarse (y) meshes: cells along the mesh's longest side. 0 = default 7 / 3.")]
+        public Vector2Int lodGrid = new Vector2Int(7, 3);
+
         [Header("Physics")]
         public ColliderShape collider = ColliderShape.None;
         public float colliderRadius = 0.3f;
         public float colliderHeight = 4f;
         public Vector3 colliderBox = new Vector3(0.6f, 1f, 0.2f);
         public float colliderDistance = 40f;
+
+        /// <summary>LOD switch distances with the automatic defaults filled in: d1 &lt; d2 &lt; render distance, fade fraction.</summary>
+        public void ResolveLod(out float d1, out float d2, out float render, out float fade)
+        {
+            render = Mathf.Max(renderDistance, 1f);
+            fade = lodFade > 0f ? lodFade : 0.15f;
+            d1 = lodDistances.x > 0f ? lodDistances.x : Mathf.Max(20f, render * 0.2f);
+            d2 = lodDistances.y > 0f ? lodDistances.y : Mathf.Max(d1 * 1.8f, render * 0.45f);
+            d1 = Mathf.Min(d1, render * 0.9f);
+            d2 = Mathf.Clamp(d2, d1 * 1.2f, render * 0.95f);
+        }
 
         /// <summary>The same layer in the shape the shared scatter renderer and collider pool expect.</summary>
         public ScatterLayer ToScatterLayer() => new ScatterLayer
@@ -170,6 +189,8 @@ namespace DitherPipeline.World
         public DensityGrid grid;
         public ExposureGrid exposure;
         public int level;
+        /// <summary>Spawn point kept clear (xyz) and the clear radius (w) for layers that avoid the path.</summary>
+        public float4 spawnClear;
         public NativeList<ScatterInstance> output;
 
         public void Execute()
@@ -247,6 +268,7 @@ namespace DitherPipeline.World
             else if (L.forestWeight < 0f) density *= lerp(1f, 1f - smoothstep(0.4f, 0.65f, col.forest), -L.forestWeight);
             if (roll >= L.maxDensity * density) return false;
 
+            if (L.avoidPath != 0 && spawnClear.w > 0f && distancesq(q.xz, spawnClear.xz) < spawnClear.w * spawnClear.w) return false;
             if (L.avoidPath != 0 && col.r < col.pitR0 + 12f)
             {
                 float pitR = AbyssField.PitRadius(p, col, q.y);

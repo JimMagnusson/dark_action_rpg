@@ -25,10 +25,12 @@ namespace DitherPipeline.World
         [Tooltip("Vertical distance between wall ledges (m).")]
         public float ledgeSpacing = 55f;
         [Tooltip("How far each ledge steps into the pit (m).")]
-        public float ledgeWidth = 14f;
+        public float ledgeWidth = 20f;
         public float ledgeVariation = 7f;
         [Tooltip("Recess under each ledge lip (m): overhangs.")]
         public float undercut = 7f;
+        [Tooltip("Ledge width kept on sheer walls, as a fraction of ledgeWidth (0 = no ledges there).")]
+        public float sheerLedgeFraction = 0.45f;
 
         [Header("Rock noise on steep faces")]
         public float wallNoiseAmp = 7f;
@@ -98,8 +100,12 @@ namespace DitherPipeline.World
         [Range(0f, 1f)] public float exposureMin = 0.35f;
 
         [Header("Scatter (layered biggest first)")]
+        [Tooltip("Simplified meshes with distance and dithered cross-fades. Off = full detail only with a hard cut-off (for comparison).")]
+        public bool scatterLods = true;
         [Tooltip("Placed in list order; later layers keep clear of earlier ones.")]
         public List<AbyssLayer> layers = new List<AbyssLayer>();
+        [Tooltip("Radius around the spawn point kept free of scatter that avoids the path (m).")]
+        public float spawnClearRadius = 12f;
 
         [Header("Grass (on up-facing ground of the finest chunks)")]
         public bool grassEnabled = true;
@@ -114,12 +120,16 @@ namespace DitherPipeline.World
 
         [Header("Waterfalls and mist")]
         public bool waterfalls = true;
-        public bool pitMist = true;
+        public bool pitMist = false;
         [Tooltip("Mist layers between the floor and this depth below the rim.")]
         public float mistTopDepth = 160f;
         public int mistLayers = 7;
         public Material waterfallMaterial;
         public Material mistMaterial;
+
+        [Header("Debug")]
+        [Tooltip("Distance, depth and height fog on the camera. Off for now to judge draw distance; applied live in play mode.")]
+        public bool fogEnabled = false;
 
         [Header("Palette rows")]
         public int paletteRows = 16;
@@ -154,7 +164,7 @@ namespace DitherPipeline.World
 
                 pitRadius = pitRadius, pitShapeAmp = pitShapeAmp, rimY = rimY, pitFloorY = pitFloorY,
                 floorNoise = floorNoise, talus = talus, lakeY = pitFloorY + lakeLevelAboveFloor,
-                ledgeSpacing = Mathf.Max(4f, ledgeSpacing), ledgeWidth = ledgeWidth, ledgeVar = ledgeVariation, undercut = undercut,
+                ledgeSpacing = Mathf.Max(4f, ledgeSpacing), ledgeWidth = ledgeWidth, ledgeVar = ledgeVariation, undercut = undercut, sheerLedge = Mathf.Clamp01(sheerLedgeFraction),
                 wallNoiseAmp = wallNoiseAmp, wallNoiseScale = wallNoiseScale, wallNoiseStretch = wallNoiseStretch,
 
                 spiralPitch = Mathf.Max(20f, spiralPitch), spiralWidth = spiralWidth, spiralThickness = spiralThickness,

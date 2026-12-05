@@ -153,6 +153,32 @@ Shader "DitherPipeline/RampLit"
                 clip(a - cutoff);
             }
         }
+
+        // Distance LOD cross-fade for instanced scatter (AbyssScatterRenderer). Per draw call, unset = 0 = off.
+        float4 _LodFade;          // x..y: fade-in band, z..w: fade-out band (m from _DitherLodCamPos to the instance origin)
+        float4 _DitherLodCamPos;  // xyz = camera position the bands are measured from (global)
+
+        // Per-instance fade state, computed in the vertex shader: x = fade-in t (pixel kept if noise < x),
+        // y = fade-out t (kept if noise >= y). Two LODs sharing a band use opposite tests, so every pixel
+        // is drawn by exactly one of them while they swap.
+        float2 LodFadeState()
+        {
+            if (_LodFade.w <= 0.0) return float2(1.0, 0.0);
+            float d = distance(UNITY_MATRIX_M._m03_m13_m23, _DitherLodCamPos.xyz);
+            float tin = (_LodFade.y > _LodFade.x) ? saturate((d - _LodFade.x) / (_LodFade.y - _LodFade.x)) : 1.0;
+            float tout = (_LodFade.w > _LodFade.z) ? saturate((d - _LodFade.z) / (_LodFade.w - _LodFade.z)) : 0.0;
+            return float2(tin, tout);
+        }
+
+        bool LodHidden(float2 state) { return state.x <= 0.0 || state.y >= 1.0; }
+
+        void ClipLod(float2 state, float2 positionCSxy)
+        {
+            if (state.x >= 1.0 && state.y <= 0.0) return;
+            float n = DitherNoise(positionCSxy);
+            clip(state.x - n - 1e-5);
+            clip(n - state.y);
+        }
         ENDHLSL
 
         // ------------------------------------------------------------------ Forward
@@ -198,6 +224,7 @@ Shader "DitherPipeline/RampLit"
                 float3 normalOS   : TEXCOORD3;
                 float2 uv0        : TEXCOORD4;
                 float4 color      : TEXCOORD5;
+                float2 lodFade    : TEXCOORD6;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -221,6 +248,8 @@ Shader "DitherPipeline/RampLit"
                 o.grungePos = (_GrungeCoords > 2.5) ? pos.positionWS
                             : (_GrungeCoords > 1.5) ? input.positionOS.xyz
                             : float3(input.uv1, input.uv2.x);
+                o.lodFade = LodFadeState();
+                if (LodHidden(o.lodFade)) o.positionCS = float4(2.0, 2.0, 2.0, 1.0); // outside the clip volume: culled
                 return o;
             }
 
@@ -248,6 +277,7 @@ Shader "DitherPipeline/RampLit"
             half4 Frag(Varyings input, FRONT_FACE_TYPE isFrontFace : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
+                ClipLod(input.lodFade, input.positionCS.xy);
                 float2 uv = TRANSFORM_TEX(input.uv0, _BaseMap);
                 ClipAlpha(uv, input.positionCS.xy);
 
@@ -398,6 +428,7 @@ Shader "DitherPipeline/RampLit"
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv         : TEXCOORD0;
+                float2 lodFade    : TEXCOORD1;
             };
 
             Varyings ShadowVert(Attributes input)
@@ -414,11 +445,14 @@ Shader "DitherPipeline/RampLit"
                 float4 positionCS = TransformWorldToHClip(ApplyShadowBias(positionWS, normalWS, lightDirectionWS));
                 o.positionCS = ApplyShadowClamping(positionCS);
                 o.uv = TRANSFORM_TEX(input.uv0, _BaseMap);
+                o.lodFade = LodFadeState();
+                if (LodHidden(o.lodFade)) o.positionCS = float4(2.0, 2.0, 2.0, 1.0);
                 return o;
             }
 
             half4 ShadowFrag(Varyings input) : SV_Target
             {
+                ClipLod(input.lodFade, input.positionCS.xy);
                 ClipAlpha(input.uv, input.positionCS.xy);
                 return 0;
             }
@@ -451,6 +485,7 @@ Shader "DitherPipeline/RampLit"
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv         : TEXCOORD0;
+                float2 lodFade    : TEXCOORD1;
             };
 
             Varyings DepthVert(Attributes input)
@@ -459,11 +494,14 @@ Shader "DitherPipeline/RampLit"
                 UNITY_SETUP_INSTANCE_ID(input);
                 o.positionCS = TransformObjectToHClip(input.positionOS.xyz);
                 o.uv = TRANSFORM_TEX(input.uv0, _BaseMap);
+                o.lodFade = LodFadeState();
+                if (LodHidden(o.lodFade)) o.positionCS = float4(2.0, 2.0, 2.0, 1.0);
                 return o;
             }
 
             half DepthFrag(Varyings input) : SV_Target
             {
+                ClipLod(input.lodFade, input.positionCS.xy);
                 ClipAlpha(input.uv, input.positionCS.xy);
                 return input.positionCS.z;
             }
@@ -498,6 +536,7 @@ Shader "DitherPipeline/RampLit"
                 float4 positionCS : SV_POSITION;
                 float3 normalWS   : TEXCOORD0;
                 float2 uv         : TEXCOORD1;
+                float2 lodFade    : TEXCOORD2;
             };
 
             Varyings DNVert(Attributes input)
@@ -507,11 +546,14 @@ Shader "DitherPipeline/RampLit"
                 o.positionCS = TransformObjectToHClip(input.positionOS.xyz);
                 o.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 o.uv = TRANSFORM_TEX(input.uv0, _BaseMap);
+                o.lodFade = LodFadeState();
+                if (LodHidden(o.lodFade)) o.positionCS = float4(2.0, 2.0, 2.0, 1.0);
                 return o;
             }
 
             half4 DNFrag(Varyings input, FRONT_FACE_TYPE isFrontFace : FRONT_FACE_SEMANTIC) : SV_Target
             {
+                ClipLod(input.lodFade, input.positionCS.xy);
                 ClipAlpha(input.uv, input.positionCS.xy);
                 float3 normalWS = normalize(input.normalWS) * IS_FRONT_VFACE(isFrontFace, 1.0, -1.0);
                 #if defined(_GBUFFER_NORMALS_OCT)

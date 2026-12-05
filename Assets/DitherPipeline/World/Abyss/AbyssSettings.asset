@@ -21,9 +21,10 @@ MonoBehaviour:
   talus: 30
   lakeLevelAboveFloor: -3
   ledgeSpacing: 55
-  ledgeWidth: 14
+  ledgeWidth: 20
   ledgeVariation: 7
   undercut: 7
+  sheerLedgeFraction: 0.45
   wallNoiseAmp: 7
   wallNoiseScale: 0.03
   wallNoiseStretch: 2.4
@@ -66,6 +67,7 @@ MonoBehaviour:
   exposureCell: 16
   exposureRays: 24
   exposureMin: 0.35
+  scatterLods: 1
   layers:
   - name: Boulders
     enabled: 1
@@ -100,6 +102,9 @@ MonoBehaviour:
     - {fileID: 2100000, guid: 9672747a5d947364cb3f4c10570679a3, type: 2}
     castShadows: 1
     renderDistance: 700
+    lodDistances: {x: 0, y: 0}
+    lodFade: 0.15
+    lodGrid: {x: 7, y: 3}
     collider: 3
     colliderRadius: 1.1
     colliderHeight: 4
@@ -139,6 +144,9 @@ MonoBehaviour:
     - {fileID: 2100000, guid: bd178f0c8d85a20479e44237902f131c, type: 2}
     castShadows: 1
     renderDistance: 750
+    lodDistances: {x: 0, y: 0}
+    lodFade: 0.15
+    lodGrid: {x: 7, y: 3}
     collider: 1
     colliderRadius: 0.35
     colliderHeight: 6
@@ -177,6 +185,9 @@ MonoBehaviour:
     - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
     castShadows: 1
     renderDistance: 300
+    lodDistances: {x: 0, y: 0}
+    lodFade: 0.15
+    lodGrid: {x: 7, y: 3}
     collider: 1
     colliderRadius: 0.3
     colliderHeight: 5
@@ -215,6 +226,9 @@ MonoBehaviour:
     - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
     castShadows: 0
     renderDistance: 140
+    lodDistances: {x: 0, y: 0}
+    lodFade: 0.15
+    lodGrid: {x: 7, y: 3}
     collider: 0
     colliderRadius: 0.3
     colliderHeight: 4
@@ -253,6 +267,9 @@ MonoBehaviour:
     - {fileID: 2100000, guid: 9672747a5d947364cb3f4c10570679a3, type: 2}
     castShadows: 0
     renderDistance: 120
+    lodDistances: {x: 0, y: 0}
+    lodFade: 0.15
+    lodGrid: {x: 7, y: 3}
     collider: 0
     colliderRadius: 0.3
     colliderHeight: 4
@@ -291,11 +308,15 @@ MonoBehaviour:
     - {fileID: 2100000, guid: af4485d45f14f454895d12066ec9fd55, type: 2}
     castShadows: 0
     renderDistance: 60
+    lodDistances: {x: 0, y: 0}
+    lodFade: 0.15
+    lodGrid: {x: 7, y: 3}
     collider: 0
     colliderRadius: 0.3
     colliderHeight: 4
     colliderBox: {x: 0.6, y: 1, z: 0.2}
     colliderDistance: 40
+  spawnClearRadius: 12
   grassEnabled: 1
   grassPerSquareMetre: 9
   grassMaxPerChunk: 30000
@@ -304,11 +325,12 @@ MonoBehaviour:
   grassMinExposure: 0.35
   grassMaterial: {fileID: 2100000, guid: 18100d4ce3cd7674385eba832e2349b4, type: 2}
   waterfalls: 1
-  pitMist: 1
+  pitMist: 0
   mistTopDepth: 160
   mistLayers: 7
   waterfallMaterial: {fileID: 2100000, guid: 336db72bf082afe4490aab9410c150fd, type: 2}
   mistMaterial: {fileID: 2100000, guid: 29b87b1d4897ca145b3c4df0f7595be8, type: 2}
+  fogEnabled: 0
   paletteRows: 16
   groundRow: 9
   forestFloorRow: 1

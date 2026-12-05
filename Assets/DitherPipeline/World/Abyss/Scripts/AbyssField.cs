@@ -14,7 +14,7 @@ namespace DitherPipeline.World
 
         // The pit.
         public float pitRadius, pitShapeAmp, rimY, pitFloorY, floorNoise, talus, lakeY;
-        public float ledgeSpacing, ledgeWidth, ledgeVar, undercut;
+        public float ledgeSpacing, ledgeWidth, ledgeVar, undercut, sheerLedge;
         public float wallNoiseAmp, wallNoiseScale, wallNoiseStretch;
 
         // The spiral path down the wall.
@@ -186,7 +186,7 @@ namespace DitherPipeline.World
             float i = floor(s), f = s - i;
             float stepped = i + smoothstep(0.86f, 1f, f);
             float var = noise.snoise(new float3(c.dir.x * 2.2f + p.oLedge.x, c.dir.y * 2.2f + p.oLedge.y, stepped * 0.6f + p.oLedge.z));
-            float inward = (p.ledgeWidth * stepped + p.ledgeVar * var * min(stepped, 1f)) * lerp(0.15f, 1f, 1f - c.sheer);
+            float inward = (p.ledgeWidth * stepped + p.ledgeVar * var * min(stepped, 1f)) * lerp(p.sheerLedge, 1f, 1f - c.sheer);
             float bump = smoothstep(0.05f, 0.3f, f) * (1f - smoothstep(0.55f, 0.8f, f)) * min(s * 2f, 1f);
             return c.pitR0 - inward + p.undercut * bump;
         }

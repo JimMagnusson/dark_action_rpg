@@ -214,6 +214,7 @@ namespace DitherPipeline.Editor
             var streamer = world.AddComponent<AbyssStreamer>();
             streamer.settings = settings;
             world.AddComponent<AbyssNavMesh>();
+            world.AddComponent<AbyssStats>();
             streamer.GetSpawn(out var spawnPos, out var spawnRot);
 
             GameObject player;
@@ -242,6 +243,7 @@ namespace DitherPipeline.Editor
             camGo.AddComponent<LowResCamera>().internalHeight = 360;
             var fog = camGo.AddComponent<DitherFog>();
             ConfigureFog(fog, settings);
+            fog.enabled = settings.fogEnabled;
             var tpc = camGo.AddComponent<ThirdPersonCamera>();
             tpc.target = player.transform;
             camGo.transform.position = spawnPos + Vector3.up * 2.4f + spawnRot * Vector3.back * 4.5f;
@@ -341,11 +343,13 @@ namespace DitherPipeline.Editor
 
                 var cam = Camera.main;
                 var fog = cam.GetComponent<DitherFog>();
+                // Renders follow the scene's fog toggle; -noFog forces it off.
+                bool fogOn = fog.enabled && !System.Environment.GetCommandLineArgs().Contains("-noFog");
                 void Shot(string name, Vector3 pos, Vector3 lookAt)
                 {
                     cam.transform.position = pos;
                     cam.transform.LookAt(lookAt);
-                    fog.enabled = false; fog.enabled = true;
+                    fog.enabled = false; if (fogOn) fog.enabled = true;
                     foreach (var a in UnityEngine.Object.FindObjectsByType<SkyAnchor>(FindObjectsSortMode.None)) a.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
                     DitherPreviewRenderer.Render(Path.Combine(outDir, name + ".png"), 360, 3);
                 }
@@ -359,16 +363,16 @@ namespace DitherPipeline.Editor
 
                 if (outlets.Count > 0)
                 {
-                    // Look at the first waterfall from the rim a little way round the pit.
+                    // Look at the first waterfall from mid-air out over the pit, a little way round, facing the wall.
                     float a = outlets[0].angle;
                     float2 d = new float2(Mathf.Cos(a), Mathf.Sin(a));
                     var col = AbyssField.Column(p, d * p.pitRadius);
-                    float a2 = a + 140f / col.pitR0;
+                    float a2 = a + 60f / col.pitR0;
                     float2 d2 = new float2(Mathf.Cos(a2), Mathf.Sin(a2));
                     var col2 = AbyssField.Column(p, d2 * p.pitRadius);
-                    float2 xz = d2 * (col2.pitR0 + 8f);
-                    var eye = new Vector3(xz.x, AbyssField.SurfaceY(p, xz) + 4f, xz.y);
-                    var lip = new Vector3(d.x * col.pitR0, settings.rimY - 120f, d.y * col.pitR0);
+                    float2 xz = d2 * (col2.pitR0 - 170f);
+                    var eye = new Vector3(xz.x, settings.rimY - 30f, xz.y);
+                    var lip = new Vector3(d.x * col.pitR0, settings.rimY - 90f, d.y * col.pitR0);
                     Preview(eye, "at a waterfall");
                     Shot("view_waterfall", eye, lip);
                 }
